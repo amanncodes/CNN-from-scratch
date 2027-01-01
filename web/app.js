@@ -212,7 +212,7 @@ $("source").onchange = predict;
 document.querySelectorAll("nav button").forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll("nav button").forEach((o) => o.classList.toggle("active", o === b));
-    for (const id of ["train", "draw"]) $(id).hidden = id !== b.dataset.tab;
+    for (const id of ["train", "draw", "learn"]) $(id).hidden = id !== b.dataset.tab;
   };
 });
 
