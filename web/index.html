@@ -13,6 +13,7 @@
     <button data-tab="train" class="active">Training</button>
     <button data-tab="draw">Draw a digit</button>
     <button data-tab="learn">Learn</button>
+    <button data-tab="explain">Explain</button>
   </nav>
 </header>
 
@@ -103,7 +104,33 @@
     <article><h2>Average pooling: output</h2><div id="pAvgY"></div><h2>dL/dX: each gets a quarter</h2><div id="pAvgDx"></div></article>
   </section>
 </main>
+<main id="explain" hidden>
+  <h2 class="section">1. Which pixels drove the decision?</h2>
+  <section class="controls">
+    <label>Test image <input id="eImage" type="number" min="0" max="9999" value="0"></label>
+    <button id="eMistake">Show a mistake</button>
+    <label>Explain the digit <select id="eTarget"><option value="-1">predicted</option></select></label>
+    <label>Cover size <select id="ePatch"><option>4</option><option selected>6</option><option>8</option><option>10</option></select></label>
+  </section>
+  <p id="eText">Loading...</p>
+  <section class="grid">
+    <article><h2>Image</h2><canvas id="eInput" class="map"></canvas></article>
+    <article><h2>Saliency: size of d score / d pixel</h2><canvas id="eSaliency" class="map"></canvas></article>
+    <article><h2>Occlusion: red lowers the probability when covered, blue raises it</h2><canvas id="eOcclusion" class="map"></canvas>
+      <p class="note">Each cell is one position of the cover, placed at its top left corner.</p></article>
+    <article><h2>Prediction</h2><div id="eProbs" class="bars"></div></article>
+  </section>
+  <h2 class="section">2. What input excites each neuron most?</h2>
+  <p class="note">Found by gradient ascent on the pixels. Filters show only the patch their neuron sees: 5x5 for conv 1, 14x14 for conv 2. Digit images often look like noise with hints of a shape, because nothing forces them to look like handwriting.</p>
+  <section class="controls"><button id="eMax" class="primary">Compute</button></section>
+  <section class="grid">
+    <article class="wide"><h2>Conv 1 filters</h2><div id="eConv1" class="tiles"></div></article>
+    <article class="wide"><h2>Conv 2 filters</h2><div id="eConv2" class="tiles"></div></article>
+    <article class="wide"><h2>Digits 0 to 9</h2><div id="eClass" class="tiles"></div></article>
+  </section>
+</main>
 <script src="app.js"></script>
 <script src="learn.js"></script>
+<script src="explain.js"></script>
 </body>
 </html>
