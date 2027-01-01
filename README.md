@@ -24,7 +24,7 @@ the drawing canvas works straight away.
 
 | Command | What it does |
 |---|---|
-| `python -m server.app` | Live dashboard and drawing canvas |
+| `python -m server.app` | Live dashboard, drawing canvas and Learn tab |
 | `python train.py` | Train and save `models/mnist_cnn.npz` (replaces the included one) |
 | `python -m viz.plots` | Static plots into `outputs/` (run `train.py` first for the time plots) |
 | `python benchmark.py` | Loop convolution against vectorized |
@@ -72,6 +72,15 @@ gradient sizes and dead ReLUs. Runs are saved to `runs/` and can be replayed
 from the **Replay** menu. To watch training fail, drag the learning rate to 1
 and press Start.
 
+## Learn tab
+
+- **Sliding kernel:** step a first-layer filter across a digit, forward or
+  backward, with every number shown. Stride and padding are adjustable.
+- **Pooling gradient:** edit a 4x4 grid and see max and average pooling send
+  the gradient back.
+
+The derivations are in [docs/maths.md](docs/maths.md).
+
 ## Drawing canvas
 
 Drawings are prepared like MNIST: fitted into a 20x20 box, then centered by
@@ -100,8 +109,7 @@ models/   trained weights
 
 ## Not built yet
 
-Sliding-kernel and pooling-gradient animations, embedding map, saliency and
-occlusion, activation maximization, a second dataset, dropout, batch
+Embedding map, saliency and occlusion, activation maximization, a second dataset, dropout, batch
 normalization, robustness and comparison experiments, Pyodide demo, GIFs.
 
 ## Branches
