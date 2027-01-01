@@ -66,3 +66,20 @@ Averaged over a batch of N, divide by N.
 
 `nudge one number by +eps and -eps, then (L_plus - L_minus) / (2 * eps)` must
 match the formula. `tests/test_gradients.py` does this for every layer.
+
+## Gradients with respect to the input
+
+Backward passes return `dL/dX` all the way down to the pixels. Keep the weights
+fixed, choose a number to explain as `L`, and read the gradient at the input.
+
+- **Saliency.** `L` is the score of one digit. `|dL/dpixel|` says how strongly
+  a tiny change to that pixel would move the score. It is local: it does not
+  say what would happen if the pixel were removed.
+- **Occlusion.** No gradients. Cover a square, run forward again and record how
+  far the probability falls. It measures a large change directly.
+- **Activation maximization.** Repeat `x = clip(x + step * dL/dx, 0, 1)`, where
+  `L` is one neuron or one digit score. For a conv 1 neuron the answer is known:
+  white where the weight is positive, black where it is negative. The tests use
+  this to check the method.
+
+Code: `viz/explain.py`.
