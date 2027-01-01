@@ -3,19 +3,21 @@ import argparse
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from data import mnist
 from data.preprocess import to_mnist
 from nn import build_cnn
+from server.learn import conv_view, pool_view
 from server.trainer import Trainer
 from viz.snapshot import clean, probe
 
@@ -29,9 +31,16 @@ class Drawing(BaseModel):
     source: str = "saved"
 
 
+class Grids(BaseModel):
+    x: list[float] = Field(min_length=16, max_length=16)
+    dy: list[float] = Field(min_length=4, max_length=4)
+
+
+
 def create_app(load_data=mnist.load, run_root=ROOT / "runs",
                model_path=ROOT / "models" / "mnist_cnn.npz"):
     trainer = Trainer(load_data, run_root)
+    test_set = lru_cache(maxsize=1)(lambda: load_data()[2])
     saved = build_cnn().load(model_path) if Path(model_path).exists() else None
 
     @asynccontextmanager
@@ -90,6 +99,22 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
             return {"empty": True}
         maps, probs = probe(model, digit[None])
         return clean({"empty": False, "image": digit, "probs": probs, "maps": maps[:1]})
+
+    @app.get("/api/learn/conv")
+    def learn_conv(image: int = Query(0, ge=0), filter: int = Query(0, ge=0, le=7),
+                   stride: int = Query(1, ge=1, le=3), padding: int = Query(0, ge=0, le=2)):
+        if saved is None:
+            raise HTTPException(404, "No saved model. Run: python train.py")
+        x, y = test_set()
+        i = image % len(x)
+        # A fresh copy: layers cache state, and requests can run side by side.
+        model = build_cnn()
+        model.load_state(saved.state())
+        return conv_view(model, x[i], y[i], filter, stride, padding)
+
+    @app.post("/api/learn/pool")
+    def learn_pool(grids: Grids):
+        return pool_view(grids.x, grids.dy)
 
     @app.get("/api/runs")
     def runs():
