@@ -38,3 +38,4 @@ table.num { border-collapse:collapse; font-size:11px; font-variant-numeric:tabul
 table.num td { border:1px solid var(--line); width:52px; height:30px; text-align:center; color:#111; }
 table.num td.mark { outline:3px solid #e08a00; outline-offset:-3px; }
 table.num input { width:50px; border:0; background:transparent; text-align:center; font:inherit; color:#111; }
+#explain .tiles canvas { border:1px solid var(--muted); }
