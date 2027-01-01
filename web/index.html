@@ -12,6 +12,7 @@
   <nav>
     <button data-tab="train" class="active">Training</button>
     <button data-tab="draw">Draw a digit</button>
+    <button data-tab="learn">Learn</button>
   </nav>
 </header>
 
@@ -64,6 +65,45 @@
     <article class="wide"><h2>Feature maps after conv 1</h2><div id="drawMaps" class="tiles"></div></article>
   </section>
 </main>
+<main id="learn" hidden>
+  <h2 class="section">1. The sliding kernel</h2>
+  <section class="controls">
+    <label>Test image <input id="lImage" type="number" min="0" max="9999" value="0"></label>
+    <label>Filter <select id="lFilter"></select></label>
+    <label>Stride <select id="lStride"><option>1</option><option>2</option><option>3</option></select></label>
+    <label>Padding <select id="lPadding"><option>0</option><option>1</option><option>2</option></select></label>
+    <label>Pass <select id="lMode"><option value="forward">forward</option><option value="backward">backward</option></select></label>
+  </section>
+  <section class="controls">
+    <button id="lPlay" class="primary">Play</button>
+    <button id="lBack">Previous</button>
+    <button id="lNext">Next</button>
+    <button id="lEnd">Finish</button>
+    <label>Speed <input id="lSpeed" type="range" min="1" max="60" value="4"></label>
+    <span id="lPos"></span>
+  </section>
+  <p id="lSize" class="note"></p>
+  <section class="grid">
+    <article><h2 id="lLeftTitle"></h2><canvas id="lLeft" class="map" width="336" height="336"></canvas></article>
+    <article><h2 id="lRightTitle"></h2><canvas id="lRight" class="map" width="336" height="336"></canvas></article>
+    <article class="wide">
+      <div class="sum"><div id="lA"></div><span id="lOp1"></span><div id="lB"></div><span>=</span><div id="lC"></div></div>
+      <p id="lText"></p>
+      <p id="lExplain" class="note"></p>
+    </article>
+    <article class="wide" id="lDwBox" hidden><h2>dL/dW so far: the sum of (patch x upstream gradient) over every position visited</h2><div id="lDw"></div></article>
+  </section>
+
+  <h2 class="section">2. Where pooling sends the gradient</h2>
+  <p class="note">Edit any number. Hover over or tap an output cell to follow its 2x2 window.</p>
+  <section class="controls"><button id="pRandom">Random numbers</button></section>
+  <section class="grid">
+    <article><h2>Input X</h2><div id="pX"></div><h2>Gradient arriving from above, dL/dY</h2><div id="pDy"></div></article>
+    <article><h2>Max pooling: output</h2><div id="pMaxY"></div><h2>dL/dX: only the winner receives it</h2><div id="pMaxDx"></div></article>
+    <article><h2>Average pooling: output</h2><div id="pAvgY"></div><h2>dL/dX: each gets a quarter</h2><div id="pAvgDx"></div></article>
+  </section>
+</main>
 <script src="app.js"></script>
+<script src="learn.js"></script>
 </body>
 </html>
