@@ -1,0 +1,68 @@
+# The maths behind each backward pass
+
+Every layer receives `dL/dY`, the gradient of the loss with respect to its
+output, and must return `dL/dX`. It is the chain rule:
+
+    dL/dX[a] = sum over all outputs o of  dL/dY[o] * dY[o]/dX[a]
+
+So for each layer, ask one question: **which outputs did this input affect, and
+by how much?** The Learn tab shows the convolution and pooling cases.
+
+## Convolution (one channel)
+
+    Y[i, j] = sum over r, c of  X[iS + r, jS + c] * W[r, c]  + b
+
+`S` is the stride and `X` already includes any padding.
+
+- **Weights.** `W[r, c]` is used at every position, and at position `(i, j)` it
+  is multiplied by `X[iS + r, jS + c]`. Therefore
+  `dL/dW[r, c] = sum over i, j of dL/dY[i, j] * X[iS + r, jS + c]`.
+- **Input.** Output `(i, j)` read the patch starting at `(iS, jS)`. So it adds
+  `dL/dY[i, j] * W` onto that patch of `dL/dX`. Overlaps add up.
+- **Bias.** `b` adds 1 to every output, so `dL/db = sum of dL/dY`.
+
+With many channels, each filter sums over all input channels. Its gradients are
+the same expressions, per channel, summed over filters on the way back to `X`.
+
+Code: `Conv2D` (vectorized) and `Conv2DLoop` (plain loops) in `nn/layers.py`.
+
+## Max pooling
+
+`Y = max(window)`. A small change to a non-winner does not change the output,
+so its derivative is 0. The winner's derivative is 1. The whole gradient goes
+to the winner. On a tie, this code picks the first position.
+
+## Average pooling
+
+`Y = (sum of the K*K values) / (K*K)`, so each input's derivative is `1/(K*K)`
+and the gradient is shared equally.
+
+## ReLU
+
+`Y = max(0, X)`. The derivative is 1 where `X > 0` and 0 elsewhere.
+
+## Flatten
+
+Only the shape changes, so the gradient is reshaped back.
+
+## Linear
+
+`Y = X W + b` for a batch `X`. This gives `dL/dW = X^T dL/dY`,
+`dL/db = sum over the batch of dL/dY`, and `dL/dX = dL/dY W^T`.
+
+## Softmax cross-entropy
+
+    p[k] = exp(z[k]) / sum_m exp(z[m])
+    L    = -log p[t] = -z[t] + log(sum_m exp(z[m]))        (t = true class)
+
+Differentiate by `z[k]`. The first term gives -1 only when `k = t`. The second
+gives `exp(z[k]) / sum_m exp(z[m]) = p[k]`. So
+
+    dL/dz[k] = p[k] - (1 if k == t else 0)
+
+Averaged over a batch of N, divide by N.
+
+## How we know these are right
+
+`nudge one number by +eps and -eps, then (L_plus - L_minus) / (2 * eps)` must
+match the formula. `tests/test_gradients.py` does this for every layer.
