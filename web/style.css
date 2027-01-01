@@ -29,3 +29,12 @@ canvas.big { width:140px; height:140px; image-rendering:pixelated; background:#0
 .bars { flex:1; }
 .bar { display:grid; grid-template-columns:64px 1fr 64px; gap:8px; align-items:center; font-variant-numeric:tabular-nums; }
 .bar i { display:block; height:9px; background:var(--accent); border-radius:3px; }
+
+h2.section { font-size:16px; margin:20px 0 8px; }
+.note { color:var(--muted); max-width:80ch; }
+canvas.map { width:336px; max-width:100%; height:auto; cursor:pointer; image-rendering:pixelated; }
+.sum { display:flex; gap:16px; align-items:center; flex-wrap:wrap; font-size:20px; }
+table.num { border-collapse:collapse; font-size:11px; font-variant-numeric:tabular-nums; margin-bottom:10px; }
+table.num td { border:1px solid var(--line); width:52px; height:30px; text-align:center; color:#111; }
+table.num td.mark { outline:3px solid #e08a00; outline-offset:-3px; }
+table.num input { width:50px; border:0; background:transparent; text-align:center; font:inherit; color:#111; }
