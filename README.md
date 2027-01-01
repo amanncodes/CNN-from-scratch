@@ -24,7 +24,7 @@ the drawing canvas works straight away.
 
 | Command | What it does |
 |---|---|
-| `python -m server.app` | Live dashboard, drawing canvas and Learn tab |
+| `python -m server.app` | Live dashboard, drawing canvas, Learn and Explain tabs |
 | `python train.py` | Train and save `models/mnist_cnn.npz` (replaces the included one) |
 | `python -m viz.plots` | Static plots into `outputs/` (run `train.py` first for the time plots) |
 | `python benchmark.py` | Loop convolution against vectorized |
@@ -81,6 +81,12 @@ and press Start.
 
 The derivations are in [docs/maths.md](docs/maths.md).
 
+## Explain tab
+
+- **Saliency and occlusion:** which pixels drove a prediction, including for
+  the test images the model gets wrong.
+- **Activation maximization:** the input that excites each filter and digit.
+
 ## Drawing canvas
 
 Drawings are prepared like MNIST: fitted into a 20x20 box, then centered by
@@ -109,7 +115,7 @@ models/   trained weights
 
 ## Not built yet
 
-Embedding map, saliency and occlusion, activation maximization, a second dataset, dropout, batch
+Embedding map, a second dataset, dropout, batch
 normalization, robustness and comparison experiments, Pyodide demo, GIFs.
 
 ## Branches
