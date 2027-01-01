@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CNN from scratch</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>CNN from scratch</h1>
+  <nav>
+    <button data-tab="train" class="active">Training</button>
+    <button data-tab="draw">Draw a digit</button>
+  </nav>
+</header>
+
+<main id="train">
+  <section class="controls">
+    <button id="start" class="primary">Start</button>
+    <button id="step">Single step</button>
+    <button id="reset">Reset weights</button>
+    <label>Learning rate <input id="lr" type="range" min="-5" max="0" step="0.05"><output id="lrOut"></output></label>
+    <label>Probe test image <input id="probe" type="number" min="0" max="9999" value="0"></label>
+    <label>Replay <select id="run"><option value="">live</option></select></label>
+    <input id="frame" type="range" min="0" value="0" hidden>
+  </section>
+  <p id="status">Connecting...</p>
+  <section class="stats">
+    <div>Step<b id="sStep">-</b></div>
+    <div>Epoch<b id="sEpoch">-</b></div>
+    <div>Batch loss<b id="sLoss">-</b></div>
+    <div>Batch accuracy<b id="sTrain">-</b></div>
+    <div>Validation accuracy<b id="sVal">-</b></div>
+  </section>
+  <section class="grid">
+    <article><h2>Loss (log scale)</h2><canvas id="lossChart" width="480" height="200"></canvas></article>
+    <article><h2>Validation accuracy</h2><canvas id="accChart" width="480" height="200"></canvas></article>
+    <article><h2>First-layer filters <small>red positive, blue negative</small></h2><div id="filters" class="tiles"></div></article>
+    <article><h2>Probe image and prediction</h2><div class="row"><canvas id="probeImg" class="big"></canvas><div id="probs" class="bars"></div></div></article>
+    <article class="wide"><h2>Feature maps after conv 1</h2><div id="maps1" class="tiles"></div></article>
+    <article class="wide"><h2>Feature maps after conv 2</h2><div id="maps2" class="tiles"></div></article>
+    <article><h2>Mean gradient size</h2><div id="grads" class="bars"></div></article>
+    <article><h2>Dead ReLUs in the last batch</h2><div id="dead" class="bars"></div></article>
+  </section>
+</main>
+
+<main id="draw" hidden>
+  <section class="grid">
+    <article>
+      <h2>Draw a digit from 0 to 9</h2>
+      <canvas id="pad" width="280" height="280"></canvas>
+      <div class="controls">
+        <button id="clear">Clear</button>
+        <label>Model <select id="source"><option value="saved">saved (trained)</option><option value="live">live (training tab)</option></select></label>
+      </div>
+    </article>
+    <article>
+      <h2>Prediction <b id="guess"></b></h2>
+      <div id="drawProbs" class="bars"></div>
+      <h2>What the network sees</h2>
+      <canvas id="seen" class="big"></canvas>
+    </article>
+    <article class="wide"><h2>Feature maps after conv 1</h2><div id="drawMaps" class="tiles"></div></article>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

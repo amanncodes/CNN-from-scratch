@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest
+httpx
+# optional: enables tests/test_pytorch.py (large download)
+torch

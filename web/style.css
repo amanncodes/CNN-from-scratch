@@ -1,0 +1,31 @@
+:root { --bg:#f6f5f2; --card:#fff; --text:#1f2430; --muted:#6b7080; --line:#e2e0da; --accent:#2f6fb0; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#14161b; --card:#1d2028; --text:#e8e8ec; --muted:#9aa0ae; --line:#30343f; --accent:#6aa9e9; }
+}
+* { box-sizing:border-box; }
+body { margin:0; padding:0 20px 30px; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif; }
+header { display:flex; gap:24px; align-items:center; flex-wrap:wrap; }
+h1 { font-size:20px; }
+h2 { font-size:13px; margin:0 0 8px; }
+h2 small { color:var(--muted); font-weight:normal; }
+button, select, input[type=number] { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--text); }
+button { cursor:pointer; }
+button.primary, nav button.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+input[type=number] { width:90px; }
+.controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+#status { color:var(--muted); }
+.stats { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.stats div, article { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+.stats div { min-width:140px; color:var(--muted); }
+.stats b { display:block; font-size:20px; color:var(--text); }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:12px; }
+.wide { grid-column:1 / -1; }
+article > canvas { max-width:100%; }
+.tiles { display:flex; flex-wrap:wrap; gap:6px; }
+.tiles canvas { width:72px; height:72px; image-rendering:pixelated; }
+.row { display:flex; gap:16px; }
+canvas.big { width:140px; height:140px; image-rendering:pixelated; background:#000; }
+#pad { background:#000; touch-action:none; cursor:crosshair; border-radius:6px; width:280px; height:280px; }
+.bars { flex:1; }
+.bar { display:grid; grid-template-columns:64px 1fr 64px; gap:8px; align-items:center; font-variant-numeric:tabular-nums; }
+.bar i { display:block; height:9px; background:var(--accent); border-radius:3px; }
