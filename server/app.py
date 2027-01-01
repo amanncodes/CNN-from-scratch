@@ -19,6 +19,7 @@ from data.preprocess import to_mnist
 from nn import build_cnn
 from server.learn import conv_view, pool_view
 from server.trainer import Trainer
+from viz.explain import maximize, occlusion, saliency
 from viz.snapshot import clean, probe
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,6 +116,38 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
     @app.post("/api/learn/pool")
     def learn_pool(grids: Grids):
         return pool_view(grids.x, grids.dy)
+
+    def saved_copy():
+        if saved is None:
+            raise HTTPException(404, "No saved model. Run: python train.py")
+        model = build_cnn()
+        model.load_state(saved.state())
+        return model
+
+    @app.get("/api/explain")
+    def explain(image: int = Query(0, ge=0), target: int = Query(-1, ge=-1, le=9),
+                patch: int = Query(6, ge=2, le=14)):
+        model = saved_copy()
+        x, y = test_set()
+        i = image % len(x)
+        probs = probe(model, x[i])[1]
+        t = int(probs.argmax()) if target < 0 else target
+        base, drops = occlusion(model, x[i], t, patch)
+        return clean({"image": x[i][0], "label": int(y[i]), "probs": probs, "target": t,
+                      "saliency": saliency(model, x[i], t), "occlusion": drops,
+                      "base": base, "index": i}, digits=6)
+
+    @app.get("/api/mistakes")
+    def mistakes():
+        x, y = test_set()
+        return np.flatnonzero(saved_copy().predict_proba(x).argmax(1) != y).tolist()
+
+    @app.get("/api/maximize")
+    def activation_maximization():
+        model = saved_copy()
+        counts = {"conv1": 8, "conv2": 16, "class": 10}
+        return clean({name: [maximize(model, name, i) for i in range(n)]
+                      for name, n in counts.items()}, digits=3)
 
     @app.get("/api/runs")
     def runs():
