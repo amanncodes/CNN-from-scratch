@@ -3,6 +3,7 @@
 (() => {
   let socket, status = { running: false, lr: 0.002, epochs: 10, finished: false, error: null };
   let history = [], replay = null, live = null, shown = null, points = [];
+  let recorded = false, playing = null;       // only used on a hosted copy
 
   const send = (msg) => { if (socket.readyState === 1) socket.send(JSON.stringify(msg)); };
   const lrKind = (lr) => (lr >= 0.05 ? ["too high", "bad"] : lr > 0.01 ? ["high", "warn"] : lr < 0.0002 ? ["very slow", "warn"] : ["good", "good"]);
@@ -16,6 +17,7 @@
   function describe() {
     const s = shown;
     if (status.error) return banner(`Training stopped because of an error: ${status.error}`, "bad");
+    if (recorded) return tell(s);
     if (replay) return banner(`Replaying a saved run. Drag the slider next to Replay to move through time, or choose Live to go back.`);
     if (!s || !s.step) {
       return banner(status.running ? "Loading the images. The first time, this can take a minute." : "This network has not learned anything yet, so its guesses are random. Press Start learning.");
@@ -33,7 +35,27 @@
     return banner(`${state}. It reads ${pct(s.val_acc)} of new images correctly so far.`);
   }
 
+  // The sentence for a recording.
+  function tell(s) {
+    if (!s) return;
+    if (!s.step) return banner("A recording of this network learning from nothing. Right now its guesses are random. Press Play.");
+    if (s.step >= s.total_steps) return banner(`Finished. It reads ${pct(s.val_acc)} of new images correctly.`, "good");
+    banner(`${playing ? "Learning" : "Paused"}. It reads ${pct(s.val_acc)} of new images correctly.`,
+      s.val_acc >= INFO.good ? "good" : "");
+  }
+
+  function recordingControls() {
+    const i = Number($("frame").value), end = replay && i >= replay.length - 1;
+    $("start").textContent = playing ? "Pause" : end ? "Play again" : "Play";
+    $("start").disabled = !replay;
+    $("step").disabled = !replay || end;
+    $("reset").disabled = !replay || i === 0;
+    images.enable("trainPicker", false);
+    describe();
+  }
+
   function controls() {
+    if (recorded) return recordingControls();
     $("start").textContent = status.running ? "Pause" : status.finished ? "Finished" : live && live.step ? "Resume" : "Start learning";
     $("start").disabled = !!replay || (status.finished && !status.running);
     $("step").disabled = !!replay || status.finished;
@@ -120,7 +142,8 @@
     heat($("probeImg"), s.image, gray);
     const guess = argmax(s.probs), right = guess === s.label;
     const which = known(s.index) ? `Image ${count(s.index + 1)}` : "The image";
-    $("probeText").textContent = `${which} shows a handwritten ${named(s.label)}.`;
+    $("probeText").textContent = `${which} shows a handwritten ${named(s.label)}.` +
+      (recorded ? " The recording follows this one image." : "");
     $("probeGuess").textContent = INFO.chars[guess];
     $("probeVerdict").textContent = !s.step ? "A random guess: it has not trained yet"
       : right ? `Correct, ${sure(s.probs[guess])} sure` : `Wrong: this is ${named(s.label)}`;
@@ -159,6 +182,41 @@
       banner("Lost contact with the program. Start it again with: python -m server.app", "bad");
       setTimeout(connect, 1500);
     };
+  }
+
+  function stopPlaying() {
+    clearInterval(playing);
+    playing = null;
+    controls();
+  }
+  function advance() {
+    const i = Number($("frame").value);
+    if (i >= replay.length - 1) return stopPlaying();
+    $("frame").value = i + 1;
+    showFrame();
+    if (i + 1 >= replay.length - 1) stopPlaying();
+  }
+  async function useRecording() {
+    recorded = true;
+    $("step").firstChild.textContent = "Next moment ";
+    $("reset").textContent = "Back to the start";
+    $("start").textContent = "Play";
+    $("start").disabled = true;
+    $("start").onclick = () => {
+      if (playing) return stopPlaying();
+      if (Number($("frame").value) >= replay.length - 1) { $("frame").value = 0; showFrame(); }
+      playing = setInterval(advance, 300);
+      controls();
+    };
+    $("step").onclick = (e) => { if (!e.target.classList.contains("q")) { stopPlaying(); advance(); } };
+    $("reset").onclick = () => { stopPlaying(); $("frame").value = 0; showFrame(); };
+    $("frame").oninput = () => { stopPlaying(); showFrame(); };
+    banner("Opening the recording...");
+    const res = await fetch(api("/api/recording"));
+    if (!res.ok) return banner("There is no recording on this server.", "bad");
+    replay = await res.json();
+    Object.assign($("frame"), { max: replay.length - 1, value: 0, hidden: false });
+    showFrame();
   }
 
   $("start").onclick = () => send({ type: status.running ? "pause" : "start" });
@@ -202,9 +260,9 @@
   };
   $("frame").oninput = showFrame;
 
-  addEventListener("scriptchange", () => send({ type: "pause" }));
+  addEventListener("scriptchange", () => { if (socket) send({ type: "pause" }); });
   addEventListener("resize", charts);
   addEventListener("viewchange", charts);
   images.load();
-  connect();
+  config.then((c) => (c.public ? useRecording() : connect()));
 })();
