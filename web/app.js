@@ -1,220 +1,205 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
-let socket, running = false, history = [], replay = null, lastLive = null;
+// "Watch it learn": live training and replay.
+(() => {
+  let socket, status = { running: false, lr: 0.002, epochs: 10, finished: false, error: null };
+  let history = [], replay = null, live = null, shown = null, points = [];
 
-// ---------- drawing helpers ----------
-const viridis = [[68,1,84], [59,82,139], [33,145,140], [94,201,98], [253,231,37]];
-function ramp(stops, t) {
-  const x = Math.min(Math.max(t, 0), 1) * (stops.length - 1);
-  const i = Math.min(Math.floor(x), stops.length - 2);
-  return stops[i].map((c, k) => c + (stops[i + 1][k] - c) * (x - i));
-}
-const gray = (v) => [v * 255, v * 255, v * 255];
-const diverging = (limit) => (v) => ramp([[33,102,172], [247,247,247], [178,24,43]], 0.5 + v / (2 * limit));
+  const send = (msg) => { if (socket.readyState === 1) socket.send(JSON.stringify(msg)); };
+  const lrKind = (lr) => (lr >= 0.05 ? ["too high", "bad"] : lr > 0.01 ? ["high", "warn"] : lr < 0.0002 ? ["very slow", "warn"] : ["good", "good"]);
 
-function heat(canvas, grid, color) {
-  canvas.width = grid[0].length;
-  canvas.height = grid.length;
-  const ctx = canvas.getContext("2d");
-  const img = ctx.createImageData(canvas.width, canvas.height);
-  grid.flat().forEach((v, i) => img.data.set([...color(v ?? 0), 255], 4 * i));
-  ctx.putImageData(img, 0, 0);
-}
-
-function tiles(box, grids, colorFor) {
-  while (box.children.length < grids.length) box.appendChild(document.createElement("canvas"));
-  grids.forEach((g, i) => heat(box.children[i], g, colorFor(g)));
-}
-const maxAbs = (g) => Math.max(1e-9, ...g.flat().map((v) => Math.abs(v ?? 0)));
-const mapColor = (g) => { const m = maxAbs(g); return (v) => ramp(viridis, v / m); };
-
-function bars(box, rows, max) {
-  box.innerHTML = "";
-  for (const [name, value, text] of rows) {
-    const row = document.createElement("div");
-    row.className = "bar";
-    const label = document.createElement("span"), fill = document.createElement("i"),
-          num = document.createElement("span"), track = document.createElement("span");
-    label.textContent = name;
-    fill.style.width = `${100 * Math.min(1, (value ?? 0) / (max || 1))}%`;
-    num.textContent = text;
-    track.appendChild(fill);
-    row.append(label, track, num);
-    box.appendChild(row);
+  function banner(text, kind = "") {
+    $("status").textContent = text;
+    $("status").className = `banner ${kind}`;
   }
-}
-const probRows = (probs) => probs.map((p, i) => [String(i), p, p === null ? "-" : `${(100 * p).toFixed(1)}%`]);
 
-function chart(canvas, points, log) {
-  const ctx = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
-  const ink = getComputedStyle(document.body).getPropertyValue("--accent");
-  const muted = getComputedStyle(document.body).getPropertyValue("--muted");
-  ctx.clearRect(0, 0, w, h);
-  const good = points.filter((p) => p[1] !== null && (!log || p[1] > 0));
-  if (!good.length) return;
-  const f = (v) => (log ? Math.log10(v) : v);
-  const ys = good.map((p) => f(p[1]));
-  const lo = Math.min(...ys), hi = Math.max(...ys, lo + 1e-6);
-  const x0 = good[0][0], x1 = Math.max(good[good.length - 1][0], x0 + 1);
-  const px = (x) => 46 + ((x - x0) / (x1 - x0)) * (w - 56);
-  const py = (y) => h - 20 - ((y - lo) / (hi - lo)) * (h - 32);
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  good.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](px(p[0]), py(f(p[1]))));
-  ctx.stroke();
-  ctx.fillStyle = muted;
-  ctx.font = "11px system-ui";
-  const show = (v) => (log ? (10 ** v).toPrecision(2) : v.toFixed(3));
-  ctx.fillText(show(hi), 4, 14);
-  ctx.fillText(show(lo), 4, h - 20);
-  ctx.fillText(`step ${x0}`, 46, h - 4);
-  ctx.fillText(`step ${x1}`, w - 60, h - 4);
-}
-
-// ---------- training tab ----------
-const fixed = (v, d) => (v === null || v === undefined ? "-" : v.toFixed(d));
-const pct = (v) => (v === null || v === undefined ? "-" : `${(100 * v).toFixed(1)}%`);
-
-function render(s, points) {
-  if (!s) return;
-  $("sStep").textContent = s.step;
-  $("sEpoch").textContent = s.epoch;
-  $("sLoss").textContent = s.step && s.loss === null ? "diverged" : fixed(s.loss, 3);
-  $("sTrain").textContent = pct(s.train_acc);
-  $("sVal").textContent = pct(s.val_acc);
-  chart($("lossChart"), points.map((p) => [p[0], p[1]]), true);
-  chart($("accChart"), points.map((p) => [p[0], p[2]]), false);
-  const limit = Math.max(...s.filters.map(maxAbs));
-  tiles($("filters"), s.filters, () => diverging(limit));
-  tiles($("maps1"), s.maps[0], mapColor);
-  tiles($("maps2"), s.maps[1], mapColor);
-  heat($("probeImg"), s.image, gray);
-  bars($("probs"), probRows(s.probs), 1);
-  const gmax = Math.max(...s.grads.map((g) => g.size ?? 0));
-  bars($("grads"), s.grads.map((g) => [g.layer, g.size, g.size === null ? "-" : g.size.toExponential(1)]), gmax);
-  bars($("dead"), s.dead.map((d) => [d.layer, d.share, pct(d.share)]), 1);
-}
-
-const send = (msg) => { if (socket.readyState === 1) socket.send(JSON.stringify(msg)); };
-
-function setStatus(st) {
-  running = st.running;
-  $("start").textContent = running ? "Pause" : "Start";
-  if (document.activeElement !== $("lr")) $("lr").value = Math.log10(st.lr);
-  $("lrOut").textContent = " " + st.lr.toPrecision(2);
-  $("status").textContent = st.error ? `Training stopped: ${st.error}`
-    : running ? "Training..." : "Paused. Press Start (the first start loads MNIST).";
-}
-
-function connect() {
-  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  socket.onmessage = (event) => {
-    const m = JSON.parse(event.data);
-    if (m.type === "hello") { history = m.history; lastLive = m.snapshot; setStatus(m.status); }
-    if (m.type === "status") setStatus(m.status);
-    if (m.type === "snapshot") {
-      lastLive = m.snapshot;
-      if (lastLive.step === 0) history = [];
-      else if (!history.length || lastLive.step > history[history.length - 1][0])
-        history.push([lastLive.step, lastLive.loss, lastLive.val_acc]);
+  // One plain sentence about what is going on right now.
+  function describe() {
+    const s = shown;
+    if (status.error) return banner(`Training stopped because of an error: ${status.error}`, "bad");
+    if (replay) return banner(`Replaying a saved run. Drag the slider next to Replay to move through time, or choose Live to go back.`);
+    if (!s || !s.step) {
+      return banner(status.running ? "Loading the images..." : "This network has not learned anything yet, so its guesses are random. Press Start learning.");
     }
-    if (!replay) render(lastLive, history);
+    const stuck = s.step > 100 && (!known(s.loss) || (known(s.val_acc) && s.val_acc < 0.3));
+    if (stuck) {
+      return banner(`It is not learning: accuracy is ${pct(s.val_acc)}, about the same as guessing. ` +
+        "Lower the learning rate to about 0.002, then press Start over.", "bad");
+    }
+    if (status.lr >= 0.05) return banner("The learning rate is very high. Watch for the loss jumping and accuracy falling.", "warn");
+    if (status.finished) return banner(`Finished. It now reads ${pct(s.val_acc)} of new images correctly. Press Start over to train again, or add more epochs.`, "good");
+    const state = status.running ? "Learning" : "Paused";
+    if (s.val_acc >= 0.95) return banner(`${state}. It already reads ${pct(s.val_acc)} of new images correctly.`, "good");
+    return banner(`${state}. It reads ${pct(s.val_acc)} of new images correctly so far.`);
+  }
+
+  function controls() {
+    $("start").textContent = status.running ? "Pause" : status.finished ? "Finished" : live && live.step ? "Resume" : "Start learning";
+    $("start").disabled = !!replay || (status.finished && !status.running);
+    $("step").disabled = !!replay || status.finished;
+    ["reset", "lr", "epochs"].forEach((id) => { $(id).disabled = !!replay; });
+    images.enable("trainPicker", !replay);
+    if (document.activeElement !== $("lr")) $("lr").value = Math.log10(status.lr);
+    $("lrOut").textContent = status.lr >= 0.01 ? status.lr.toFixed(2) : status.lr.toFixed(4);
+    const [word, kind] = lrKind(status.lr);
+    $("lrWord").textContent = word;
+    $("lrWord").className = `chip ${kind}`;
+    $("epochs").value = status.epochs;
+    describe();
+  }
+
+  function counters(s) {
+    // Runs saved before version 5 do not carry their totals.
+    const per = s.steps_per_epoch || 860;
+    const epochs = s.epochs || (replay ? Math.ceil(replay[replay.length - 1].step / per) : status.epochs);
+    const total = s.total_steps || per * epochs;
+    const done = Math.floor(s.step / per);
+    const epoch = Math.min(epochs, done + 1);
+    $("sEpoch").textContent = `${epoch} of ${epochs}`;
+    $("sEpochLeft").textContent = s.step >= total ? "All done" : `${epochs - epoch} more after this one`;
+    $("pEpoch").value = Math.min(1, s.step / total);
+    $("sStep").textContent = `${count(s.step)} of ${count(total)}`;
+    $("sStepLeft").textContent = `${count(Math.max(0, total - s.step))} steps remaining`;
+    $("pStep").value = Math.min(1, s.step / total);
+    return total;
+  }
+
+  function chart(canvas, data, total, top, label) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const scale = devicePixelRatio || 1, ctx = canvas.getContext("2d");
+    canvas.width = w * scale;
+    canvas.height = h * scale;
+    ctx.scale(scale, scale);
+    const left = 46, bottom = h - 22;
+    const px = (x) => left + (x / total) * (w - left - 12);
+    const py = (y) => bottom - (Math.min(y, top) / top) * (bottom - 10);
+    ctx.font = "11px Inter, sans-serif";
+    ctx.fillStyle = "#aba3c9";
+    ctx.strokeStyle = "#372f55";
+    for (let i = 0; i <= 4; i++) {
+      const v = (top * i) / 4;
+      ctx.beginPath(); ctx.moveTo(left, py(v)); ctx.lineTo(w - 12, py(v)); ctx.stroke();
+      ctx.fillText(label(v), 4, py(v) + 4);
+    }
+    ctx.fillText("step 0", left, h - 6);
+    ctx.textAlign = "right";
+    ctx.fillText(`step ${count(total)}`, w - 12, h - 6);
+    const good = data.filter((p) => known(p[1]));
+    ctx.strokeStyle = "#ffb454";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    good.forEach((p, i) => ctx[i ? "lineTo" : "moveTo"](px(p[0]), py(p[1])));
+    ctx.stroke();
+  }
+
+  function charts() {
+    if (!shown) return;
+    const total = shown.total_steps || (shown.steps_per_epoch || 860) * (shown.epochs || status.epochs);
+    const span = Math.max(total, points.length ? points[points.length - 1][0] : 0);
+    chart($("lossChart"), points.map((p) => [p[0], p[1]]), span, 2.5, (v) => v.toFixed(1));
+    chart($("accChart"), points.map((p) => [p[0], p[2]]), span, 1, (v) => `${Math.round(100 * v)}%`);
+  }
+
+  function render(s, pts) {
+    shown = s;
+    points = pts;
+    if (!s) return controls();
+    counters(s);
+    $("sLoss").textContent = s.step ? (known(s.loss) ? fixed(s.loss, 3) : "Too large") : "-";
+    $("sVal").textContent = pct(s.val_acc);
+    $("sTrain").textContent = s.step ? `On the latest training batch: ${pct(s.train_acc)}` : "Before any training";
+    charts();
+    const limit = Math.max(...s.filters.map(maxAbs));
+    tiles($("filters"), s.filters, () => diverging(limit), (i) => `Filter ${i + 1}`);
+    tiles($("maps1"), s.maps[0], mapColor, (i) => `Where filter ${i + 1} matched`);
+    tiles($("maps2"), s.maps[1], mapColor, (i) => `Second layer detector ${i + 1}`);
+    heat($("probeImg"), s.image, gray);
+    const guess = argmax(s.probs), right = guess === s.label;
+    const which = known(s.index) ? `Image ${count(s.index + 1)}` : "The image";
+    $("probeText").textContent = `${which} shows a handwritten ${s.label}.`;
+    $("probeGuess").textContent = guess;
+    $("probeVerdict").textContent = !s.step ? "A random guess: it has not trained yet"
+      : right ? `Correct, ${sure(s.probs[guess])} sure` : `Wrong: this is a ${s.label}`;
+    $("probeVerdict").className = !s.step ? "warn" : right ? "good" : "bad";
+    bars($("probs"), probRows(s.probs), 1);
+    const names = { "conv 0": "First layer filters", "conv 3": "Second layer filters", "linear 7": "Final decision" };
+    const gmax = Math.max(...s.grads.map((g) => g.size ?? 0));
+    bars($("grads"), s.grads.map((g) => [names[g.layer] || g.layer, g.size, known(g.size) ? g.size.toExponential(1) : "-"]), gmax);
+    const dead = { "relu 1": "First layer", "relu 4": "Second layer" };
+    bars($("dead"), s.dead.map((d) => [dead[d.layer] || d.layer, d.share, pct(d.share)]), 1);
+    controls();
+  }
+
+  function connect() {
+    socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    socket.onmessage = (event) => {
+      const m = JSON.parse(event.data);
+      if (m.type === "hello") {
+        history = m.history;
+        live = m.snapshot;
+        status = m.status;
+        images.choose(status.probe);
+        // Ask for a first picture, so the page is never empty.
+        if (!live) send({ type: "probe", value: status.probe });
+      }
+      if (m.type === "status") status = m.status;
+      if (m.type === "snapshot") {
+        live = m.snapshot;
+        if (live.step === 0) history = [];
+        else if (!history.length || live.step > history[history.length - 1][0])
+          history.push([live.step, live.loss, live.val_acc]);
+      }
+      if (!replay) render(live, history);
+    };
+    socket.onclose = () => {
+      banner("Lost contact with the program. Start it again with: python -m server.app", "bad");
+      setTimeout(connect, 1500);
+    };
+  }
+
+  $("start").onclick = () => send({ type: status.running ? "pause" : "start" });
+  $("step").onclick = (e) => { if (!e.target.classList.contains("q")) send({ type: "step" }); };
+  $("reset").onclick = () => { history = []; send({ type: "reset" }); };
+  $("lr").oninput = (e) => send({ type: "lr", value: 10 ** Number(e.target.value) });
+  $("epochs").onchange = (e) => send({ type: "epochs", value: Number(e.target.value) });
+  images.onChange((i) => { if (socket) send({ type: "probe", value: i }); });
+
+  // ---------- replay ----------
+  const runName = (n) => {
+    const m = n.match(/^dashboard-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/);
+    return m ? `${m[3]}/${m[2]} at ${m[4]}:${m[5]}` : n === "latest" ? "Last train.py run" : n;
   };
-  socket.onclose = () => { $("status").textContent = "Server disconnected. Retrying..."; setTimeout(connect, 1500); };
-}
-
-$("start").onclick = () => send({ type: running ? "pause" : "start" });
-$("step").onclick = () => send({ type: "step" });
-$("reset").onclick = () => { history = []; send({ type: "reset" }); };
-$("lr").oninput = (e) => send({ type: "lr", value: 10 ** Number(e.target.value) });
-$("probe").onchange = (e) => send({ type: "probe", value: Number(e.target.value) });
-
-// ---------- replay ----------
-async function listRuns() {
-  const names = await (await fetch("/api/runs")).json();
-  const current = $("run").value;
-  $("run").length = 1;
-  names.forEach((n) => $("run").add(new Option(n, n)));
-  $("run").value = current;
-}
-function showFrame() {
-  const i = Number($("frame").value);
-  render(replay[i], replay.slice(0, i + 1).map((s) => [s.step, s.loss, s.val_acc]));
-}
-$("run").onfocus = listRuns;
-$("run").onchange = async (e) => {
-  replay = null;
-  $("frame").hidden = true;
-  if (!e.target.value) { render(lastLive, history); return; }
-  send({ type: "pause" });
-  const frames = await (await fetch(`/api/runs/${encodeURIComponent(e.target.value)}`)).json();
-  if (!frames.length) return;
-  replay = frames;
-  $("frame").max = frames.length - 1;
-  $("frame").value = 0;
-  $("frame").hidden = false;
-  showFrame();
-};
-$("frame").oninput = showFrame;
-
-// ---------- drawing tab ----------
-const pad = $("pad"), ink = pad.getContext("2d", { willReadFrequently: true });
-let drawing = false, request = 0;
-function clearPad() {
-  ink.fillStyle = "#000";
-  ink.fillRect(0, 0, pad.width, pad.height);
-  $("guess").textContent = "";
-  $("drawProbs").innerHTML = "";
-  $("drawMaps").innerHTML = "";
-  $("seen").getContext("2d").clearRect(0, 0, $("seen").width, $("seen").height);
-  request++;
-}
-function point(e) {
-  const r = pad.getBoundingClientRect();
-  return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height];
-}
-pad.onpointerdown = (e) => {
-  drawing = true;
-  pad.setPointerCapture(e.pointerId);
-  Object.assign(ink, { strokeStyle: "#fff", lineWidth: 22, lineCap: "round", lineJoin: "round" });
-  ink.beginPath();
-  const [x, y] = point(e);
-  ink.moveTo(x, y);
-  ink.lineTo(x + 0.1, y);
-  ink.stroke();
-};
-pad.onpointermove = (e) => { if (drawing) { ink.lineTo(...point(e)); ink.stroke(); } };
-pad.onpointerup = pad.onpointercancel = () => { drawing = false; predict(); };
-
-async function predict() {
-  const id = ++request;
-  const data = ink.getImageData(0, 0, pad.width, pad.height).data;
-  const pixels = [];
-  for (let i = 0; i < data.length; i += 4) pixels.push(data[i] / 255);
-  const res = await fetch("/api/predict", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ size: pad.width, pixels, source: $("source").value }),
-  });
-  const out = await res.json();
-  if (id !== request) return;            // a newer drawing is on its way
-  if (!res.ok) { $("guess").textContent = out.detail; return; }
-  if (out.empty) return;
-  const best = out.probs.indexOf(Math.max(...out.probs));
-  $("guess").textContent = `: ${best}`;
-  bars($("drawProbs"), probRows(out.probs), 1);
-  heat($("seen"), out.image, gray);
-  tiles($("drawMaps"), out.maps[0], mapColor);
-}
-$("clear").onclick = clearPad;
-$("source").onchange = predict;
-
-document.querySelectorAll("nav button").forEach((b) => {
-  b.onclick = () => {
-    document.querySelectorAll("nav button").forEach((o) => o.classList.toggle("active", o === b));
-    for (const id of ["train", "draw", "learn", "explain"]) $(id).hidden = id !== b.dataset.tab;
+  async function listRuns() {
+    const names = await (await fetch("/api/runs")).json();
+    const current = $("run").value;
+    $("run").length = 1;
+    names.forEach((n) => $("run").add(new Option(runName(n), n)));
+    $("run").value = current;
+  }
+  const showFrame = () => {
+    const i = Number($("frame").value);
+    render(replay[i], replay.slice(0, i + 1).map((s) => [s.step, s.loss, s.val_acc]));
   };
-});
+  let wanted = "";
+  $("run").onfocus = listRuns;
+  $("run").onchange = async (e) => {
+    const name = (wanted = e.target.value);
+    replay = null;
+    $("frame").hidden = true;
+    if (!name) return render(live, history);
+    send({ type: "pause" });
+    banner("Opening the saved run...");
+    const frames = await (await fetch(`/api/runs/${encodeURIComponent(name)}`)).json();
+    if (wanted !== name) return;
+    if (!frames.length) return banner("That run has nothing saved in it yet.", "warn");
+    replay = frames;
+    Object.assign($("frame"), { max: frames.length - 1, value: 0, hidden: false });
+    showFrame();
+  };
+  $("frame").oninput = showFrame;
 
-clearPad();
-connect();
+  addEventListener("resize", charts);
+  addEventListener("viewchange", charts);
+  images.load();
+  connect();
+})();
