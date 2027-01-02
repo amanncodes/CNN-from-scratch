@@ -1,0 +1,17 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: cnn-from-scratch
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt && python -m server.prepare
+    startCommand: python -m server.app --public
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # The free instance has a fraction of one CPU; extra threads only get in the way.
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
