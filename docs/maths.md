@@ -83,3 +83,33 @@ fixed, choose a number to explain as `L`, and read the gradient at the input.
   this to check the method.
 
 Code: `viz/explain.py`.
+
+## Batch normalization
+
+For each channel, over the batch and both image axes (N values):
+
+    mu = mean(x)        var = mean((x - mu)^2)
+    xhat = (x - mu) / sqrt(var + eps)
+    y = gamma * xhat + beta
+
+- `dL/dgamma = sum(dL/dy * xhat)` and `dL/dbeta = sum(dL/dy)`.
+- For the input, let `d = gamma * dL/dy`, which is `dL/dxhat`. One `x` affects
+  its own `xhat`, and **every** `xhat` through `mu` and `var`. Adding the three
+  paths gives
+
+      dL/dx = (d - mean(d) - xhat * mean(d * xhat)) / sqrt(var + eps)
+
+  The `mean(d)` term is the path through `mu`, and the last term is the path
+  through `var`.
+
+Outside training, `mu` and `var` are fixed running averages, so each input
+affects only its own output and `dL/dx = d / sqrt(var + eps)`.
+
+## Dropout
+
+While training, `y = x * mask / (1 - p)`, where each mask value is 0 with
+probability `p` and 1 otherwise. The mask is a constant for that step, so
+`dL/dx = dL/dy * mask / (1 - p)`. Dividing by `1 - p` keeps the average of `y`
+equal to `x`, so nothing needs to change at prediction time.
+
+Code: `BatchNorm` and `Dropout` in `nn/layers.py`.
