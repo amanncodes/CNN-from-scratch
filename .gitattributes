@@ -2,3 +2,5 @@
 *.npz binary
 *.png binary
 *.woff2 binary
+*.gz binary
+*.gif binary
