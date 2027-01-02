@@ -6,3 +6,4 @@ runs/
 outputs/
 models/mnist_cnn_*.npz
 models/devanagari_cnn_*.npz
+cache/
