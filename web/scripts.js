@@ -26,3 +26,6 @@ INFO.count = INFO.chars.length;
 const named = (i) => (SCRIPT === "digits" ? INFO.chars[i] : `${INFO.chars[i]} (${INFO.names[i]})`);
 // Every request says which script it is about.
 const api = (path) => `${path}${path.includes("?") ? "&" : "?"}script=${SCRIPT}`;
+// On a hosted copy nobody can train: "Watch it learn" plays a recording instead.
+const config = fetch("/api/config").then((r) => r.json()).catch(() => ({ public: false }));
+config.then((c) => document.body.classList.toggle("public", !!c.public));
