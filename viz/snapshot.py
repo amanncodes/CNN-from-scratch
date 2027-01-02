@@ -31,10 +31,8 @@ def health(model):
             name = "conv" if isinstance(layer, Conv2D) else "linear"
             grads.append({"layer": f"{name} {i}",
                           "size": float(np.abs(layer.grads["W"]).mean())})
-        if isinstance(layer, ReLU) and hasattr(layer, "out"):
-            axes = (0, 2, 3) if layer.out.ndim == 4 else (0,)
-            fired = (layer.out > 0).any(axis=axes)
-            dead.append({"layer": f"relu {i}", "share": float(1 - fired.mean())})
+        if isinstance(layer, ReLU) and hasattr(layer, "fired"):
+            dead.append({"layer": f"relu {i}", "share": float(1 - layer.fired.mean())})
     return grads, dead
 
 
@@ -50,7 +48,7 @@ def probe(model, image):
 
 def take(model, step, epoch, loss, train_acc, val_acc, image, label, with_health=True):
     grads, dead = health(model) if with_health else ([], [])
-    maps, probs = probe(model, image)   # runs after health: it overwrites caches
+    maps, probs = probe(model, image)
     return clean({
         "step": step, "epoch": epoch, "loss": loss,
         "train_acc": train_acc, "val_acc": val_acc,
