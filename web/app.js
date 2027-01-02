@@ -18,9 +18,10 @@
     if (status.error) return banner(`Training stopped because of an error: ${status.error}`, "bad");
     if (replay) return banner(`Replaying a saved run. Drag the slider next to Replay to move through time, or choose Live to go back.`);
     if (!s || !s.step) {
-      return banner(status.running ? "Loading the images..." : "This network has not learned anything yet, so its guesses are random. Press Start learning.");
+      return banner(status.running ? "Loading the images. The first time, this can take a minute." : "This network has not learned anything yet, so its guesses are random. Press Start learning.");
     }
-    const stuck = s.step > 100 && (!known(s.loss) || (known(s.val_acc) && s.val_acc < 0.3));
+    const early = SCRIPT === "digits" ? 100 : 400;
+    const stuck = s.step > early && (!known(s.loss) || (known(s.val_acc) && s.val_acc < 3 / INFO.count));
     if (stuck) {
       return banner(`It is not learning: accuracy is ${pct(s.val_acc)}, about the same as guessing. ` +
         "Lower the learning rate to about 0.002, then press Start over.", "bad");
@@ -28,7 +29,7 @@
     if (status.lr >= 0.05) return banner("The learning rate is very high. Watch for the loss jumping and accuracy falling.", "warn");
     if (status.finished) return banner(`Finished. It now reads ${pct(s.val_acc)} of new images correctly. Press Start over to train again, or add more epochs.`, "good");
     const state = status.running ? "Learning" : "Paused";
-    if (s.val_acc >= 0.95) return banner(`${state}. It already reads ${pct(s.val_acc)} of new images correctly.`, "good");
+    if (s.val_acc >= INFO.good) return banner(`${state}. It already reads ${pct(s.val_acc)} of new images correctly.`, "good");
     return banner(`${state}. It reads ${pct(s.val_acc)} of new images correctly so far.`);
   }
 
@@ -49,7 +50,7 @@
 
   function counters(s) {
     // Runs saved before version 5 do not carry their totals.
-    const per = s.steps_per_epoch || 860;
+    const per = s.steps_per_epoch || INFO.steps;
     const epochs = s.epochs || (replay ? Math.ceil(replay[replay.length - 1].step / per) : status.epochs);
     const total = s.total_steps || per * epochs;
     const done = Math.floor(s.step / per);
@@ -94,9 +95,9 @@
 
   function charts() {
     if (!shown) return;
-    const total = shown.total_steps || (shown.steps_per_epoch || 860) * (shown.epochs || status.epochs);
+    const total = shown.total_steps || (shown.steps_per_epoch || INFO.steps) * (shown.epochs || status.epochs);
     const span = Math.max(total, points.length ? points[points.length - 1][0] : 0);
-    chart($("lossChart"), points.map((p) => [p[0], p[1]]), span, 2.5, (v) => v.toFixed(1));
+    chart($("lossChart"), points.map((p) => [p[0], p[1]]), span, INFO.lossTop, (v) => v.toFixed(1));
     chart($("accChart"), points.map((p) => [p[0], p[2]]), span, 1, (v) => `${Math.round(100 * v)}%`);
   }
 
@@ -110,28 +111,31 @@
     $("sTrain").textContent = s.step ? `On the latest training batch: ${pct(s.train_acc)}` : "Before any training";
     charts();
     const limit = Math.max(...s.filters.map(maxAbs));
+    grid($("filters"), s.filters.length, s.filters.length > 8 ? 4 : 2);
+    grid($("maps1"), s.maps[0].length, s.maps[0].length > 8 ? 8 : 4);
+    grid($("maps2"), s.maps[1].length, s.maps[1].length > 16 ? 8 : 4);
     tiles($("filters"), s.filters, () => diverging(limit), (i) => `Filter ${i + 1}`);
     tiles($("maps1"), s.maps[0], mapColor, (i) => `Where filter ${i + 1} matched`);
     tiles($("maps2"), s.maps[1], mapColor, (i) => `Second layer detector ${i + 1}`);
     heat($("probeImg"), s.image, gray);
     const guess = argmax(s.probs), right = guess === s.label;
     const which = known(s.index) ? `Image ${count(s.index + 1)}` : "The image";
-    $("probeText").textContent = `${which} shows a handwritten ${s.label}.`;
-    $("probeGuess").textContent = guess;
+    $("probeText").textContent = `${which} shows a handwritten ${named(s.label)}.`;
+    $("probeGuess").textContent = INFO.chars[guess];
     $("probeVerdict").textContent = !s.step ? "A random guess: it has not trained yet"
-      : right ? `Correct, ${sure(s.probs[guess])} sure` : `Wrong: this is a ${s.label}`;
+      : right ? `Correct, ${sure(s.probs[guess])} sure` : `Wrong: this is ${named(s.label)}`;
     $("probeVerdict").className = !s.step ? "warn" : right ? "good" : "bad";
     bars($("probs"), probRows(s.probs), 1);
-    const names = { "conv 0": "First layer filters", "conv 3": "Second layer filters", "linear 7": "Final decision" };
+    const names = (l) => (l.startsWith("linear") ? "Final decision" : { "conv 0": "First layer filters", "conv 3": "Second layer filters" }[l] || l);
     const gmax = Math.max(...s.grads.map((g) => g.size ?? 0));
-    bars($("grads"), s.grads.map((g) => [names[g.layer] || g.layer, g.size, known(g.size) ? g.size.toExponential(1) : "-"]), gmax);
+    bars($("grads"), s.grads.map((g) => [names(g.layer), g.size, known(g.size) ? g.size.toExponential(1) : "-"]), gmax);
     const dead = { "relu 1": "First layer", "relu 4": "Second layer" };
     bars($("dead"), s.dead.map((d) => [dead[d.layer] || d.layer, d.share, pct(d.share)]), 1);
     controls();
   }
 
   function connect() {
-    socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${api("/ws")}`);
     socket.onmessage = (event) => {
       const m = JSON.parse(event.data);
       if (m.type === "hello") {
@@ -170,7 +174,7 @@
     return m ? `${m[3]}/${m[2]} at ${m[4]}:${m[5]}` : n === "latest" ? "Last train.py run" : n;
   };
   async function listRuns() {
-    const names = await (await fetch("/api/runs")).json();
+    const names = await (await fetch(api("/api/runs"))).json();
     const current = $("run").value;
     $("run").length = 1;
     names.forEach((n) => $("run").add(new Option(runName(n), n)));
@@ -189,7 +193,7 @@
     if (!name) return render(live, history);
     send({ type: "pause" });
     banner("Opening the saved run...");
-    const frames = await (await fetch(`/api/runs/${encodeURIComponent(name)}`)).json();
+    const frames = await (await fetch(api(`/api/runs/${encodeURIComponent(name)}`))).json();
     if (wanted !== name) return;
     if (!frames.length) return banner("That run has nothing saved in it yet.", "warn");
     replay = frames;
@@ -198,6 +202,7 @@
   };
   $("frame").oninput = showFrame;
 
+  addEventListener("scriptchange", () => send({ type: "pause" }));
   addEventListener("resize", charts);
   addEventListener("viewchange", charts);
   images.load();

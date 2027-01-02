@@ -14,7 +14,7 @@
     ink.fillStyle = "#000";
     ink.fillRect(0, 0, pad.width, pad.height);
     say("?", "Draw with your mouse or finger, then let go.");
-    bars($("drawProbs"), Array.from({ length: 10 }, (_, i) => [String(i), 0, "-"]), 1);
+    bars($("drawProbs"), INFO.chars.slice(0, 10).map((c) => [c, 0, "-"]), 1);
     $("drawMaps").replaceChildren();
     heat($("seen"), Array.from({ length: 28 }, () => Array(28).fill(0)), gray);
   }
@@ -42,7 +42,7 @@
     for (let i = 0; i < data.length; i += 4) pixels.push(data[i] / 255);
     let res, out;
     try {
-      res = await fetch("/api/predict", {
+      res = await fetch(api("/api/predict"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ size: pad.width, pixels, source: $("source").value }),
       });
@@ -54,10 +54,12 @@
     if (!res.ok) return say("?", String(out.detail), "bad");
     if (out.empty) return;
     const best = argmax(out.probs), p = out.probs[best];
-    if (p >= 0.8) say(best, `It is ${sure(p)} sure.`, "good");
-    else say(best, `Not sure: only ${sure(p)}. Try drawing larger and clearer.`, "warn");
+    const what = SCRIPT === "digits" ? "It" : `That looks like ${INFO.names[best]}. It`;
+    if (p >= 0.8) say(INFO.chars[best], `${what} is ${sure(p)} sure.`, "good");
+    else say(INFO.chars[best], `Not sure: only ${sure(p)}. Try drawing larger and clearer.`, "warn");
     bars($("drawProbs"), probRows(out.probs), 1);
     heat($("seen"), out.image, gray);
+    grid($("drawMaps"), out.maps[0].length, out.maps[0].length > 8 ? 8 : 4);
     tiles($("drawMaps"), out.maps[0], mapColor);
   }
   $("clear").onclick = clearPad;

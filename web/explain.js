@@ -4,7 +4,7 @@
   let request = 0, wrong = null, next = -1, stale = true;
 
   async function get(url) {
-    const res = await fetch(url);
+    const res = await fetch(api(url));
     const body = await res.json();
     if (!res.ok) throw new Error(String(body.detail));
     return body;
@@ -23,9 +23,9 @@
       const d = await get(`/api/explain?${query}`);
       if (id !== request) return;
       const guess = argmax(d.probs), right = guess === d.label;
-      say((right ? `Correct: this is a ${d.label} and the network says ${guess}.`
-                 : `Mistake: this is a ${d.label} but the network says ${guess}.`) +
-          ` The pictures show what affects its confidence in "${d.target}", now ${sure(d.base)}.`, right ? "good" : "bad");
+      say((right ? `Correct: this is ${named(d.label)} and the network says so.`
+                 : `Mistake: this is ${named(d.label)} but the network says ${named(guess)}.`) +
+          ` The pictures show what affects its confidence in ${named(d.target)}, now ${sure(d.base)}.`, right ? "good" : "bad");
       heat($("eInput"), d.image, gray);
       const top = maxAbs(d.saliency);
       heat($("eSaliency"), d.saliency, (v) => ramp(GLOW, v / top));
@@ -55,7 +55,11 @@
     try {
       const d = await get("/api/maximize");
       for (const [key, box] of [["conv1", "eConv1"], ["conv2", "eConv2"], ["class", "eClass"]])
-        tiles($(box), d[key], () => gray, (i) => (key === "class" ? `Digit ${i}` : `Detector ${i + 1}`));
+      {
+        const n = d[key].length;
+        grid($(box), n, n <= 10 ? 2 : n <= 16 ? 4 : n <= 32 ? 5 : 6);
+        tiles($(box), d[key], () => gray, (i) => (key === "class" ? named(i) : `Detector ${i + 1}`));
+      }
       $("eMax").textContent = "Create them again";
     } catch (err) {
       $("eMax").textContent = err.message;
@@ -63,7 +67,7 @@
     $("eMax").disabled = false;
   }
 
-  for (let d = 0; d < 10; d++) $("eTarget").add(new Option(String(d), String(d)));
+  INFO.chars.forEach((_, d) => $("eTarget").add(new Option(named(d), String(d))));
   ["eTarget", "ePatch"].forEach((id) => { $(id).onchange = load; });
   images.onChange(() => { stale = true; if (!$("explain").hidden) load(); });
   $("eMistake").onclick = showMistake;

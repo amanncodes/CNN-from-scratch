@@ -52,19 +52,28 @@ function bars(box, rows, max) {
     return row;
   }));
 }
-const probRows = (probs) => probs.map((p, i) => [String(i), p, sure(p)]);
+// All ten digits fit. With 46 characters, show the ten most likely.
+const probRows = (probs) => {
+  const rows = probs.map((p, i) => [INFO.chars[i], p, sure(p)]);
+  return rows.length <= 10 ? rows : rows.sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).slice(0, 10);
+};
+// Lay out a grid of small pictures to suit how many there are.
+const grid = (box, n, cols) => {
+  box.style.setProperty("--cols", cols);
+  box.style.setProperty("--rows", Math.ceil(n / cols));
+};
 
 // ---------- plain-language explanations ----------
 const TERMS = {
   step: ["Step", "The network looks at 64 images, checks how wrong it was, and adjusts itself once.", "One step press shows a single adjustment. Charts move a little each time."],
-  epoch: ["Epoch", "One full pass through all 55,000 training images, which takes 860 steps.", "More epochs take longer. Accuracy rises fast in the first and only a little after."],
-  lr: ["Learning rate", "How big each adjustment is.", "Too small: the loss line falls very slowly. About 0.002: falls quickly and smoothly. Too large (0.1 or more): it jumps around and accuracy stays near 10%. If that happens, lower it and press Start over."],
-  loss: ["Loss", "A score for how wrong the guesses are. 0 is perfect; about 2.3 means pure guessing.", "It should go down. A flat line near 2.3 means nothing is being learned."],
+  epoch: ["Epoch", `One full pass through all ${count(INFO.trainImages)} training images, which takes ${count(INFO.steps)} steps.`, "More epochs take longer. Accuracy rises fast in the first and only a little after."],
+  lr: ["Learning rate", "How big each adjustment is.", "Too small: the loss line falls very slowly. About 0.002: falls quickly and smoothly. Too large (0.1 or more): it jumps around and accuracy stays near pure guessing. If that happens, lower it and press Start over."],
+  loss: ["Loss", `A score for how wrong the guesses are. 0 is perfect; about ${INFO.pureGuess} means pure guessing.`, `It should go down. A flat line near ${INFO.pureGuess} means nothing is being learned.`],
   val: ["Accuracy on new images", "The share of images answered correctly, measured on 500 images set aside and never trained on. This is also called validation accuracy.", "It should go up. It updates less often than the other numbers, so its line moves in steps."],
   replay: ["Replay", "Watch a saved training run again. Training pauses while you do.", "Drag the second slider to move through time."],
   filter: ["Filter", "A tiny 5 by 5 pattern that slides over the image looking for a match, such as an edge.", "Filters start as random noise and sharpen into useful patterns as the network learns."],
   fmap: ["Feature map", "A picture of where a filter found its pattern.", "Changes as you pick another image, or as the filters improve."],
-  prob: ["Confidence", "How sure the network is about each digit. The ten values add up to 100%.", "A high value can still be wrong. Untrained, all ten sit near 10%."],
+  prob: ["Confidence", `How sure the network is about each ${INFO.noun}. The values for all ${INFO.count} add up to 100%.`, `A high value can still be wrong. Untrained, each sits near ${(100 / INFO.count).toFixed(0)}%.`],
   grad: ["Correction (gradient)", "Which way, and how strongly, each number inside the network should change to be less wrong.", "Bigger corrections mean bigger changes at the next step."],
   dead: ["Silent detectors (dead ReLUs)", "Parts that gave zero for every image in the latest batch.", "A very high learning rate can silence many of them for good."],
   model: ["Which network", "The trained one is ready to use. The other is the one you are training in the first tab.", "Try the second before and after training to see the difference."],
@@ -73,7 +82,7 @@ const TERMS = {
   padding: ["Padding", "A border of blank pixels added around the image.", "More padding gives a larger result and lets the filter read the edges properly."],
   pass: ["Direction", "Forward turns an image into a guess. Backward sends the mistake back to work out what to change.", "Switching restarts the animation at the first position."],
   pool: ["Pooling", "Replaces each small block with one number.", "Max pooling keeps the strongest signal. Average pooling blends all four."],
-  saliency: ["Sensitive pixels (saliency)", "How much the score of the digit would change if each pixel changed very slightly.", "Bright areas may be blank paper: adding ink there would matter."],
+  saliency: ["Sensitive pixels (saliency)", "How much the score of one answer would change if each pixel changed very slightly.", "Bright areas may be blank paper: adding ink there would matter."],
   occlusion: ["Cover-up test (occlusion)", "Hide a square of the image, ask again, and record how the confidence changes.", "A bigger cover hides more at once, so the picture gets smoother and stronger."],
   maximize: ["Favourite pictures (activation maximization)", "Start with gray static and keep nudging pixels so that one detector responds more.", "The result shows what that detector is tuned to."],
 };
@@ -138,19 +147,53 @@ const TERMS = {
   });
 })();
 
+// ---------- the script switch and the words that depend on it ----------
+(() => {
+  document.body.classList.add(SCRIPT);
+  document.querySelectorAll(".scripts button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.script === SCRIPT);
+    b.onclick = () => {
+      if (b.dataset.script === SCRIPT) return;
+      dispatchEvent(new Event("scriptchange"));      // pauses training
+      location.search = b.dataset.script === "digits" ? "" : `?script=${b.dataset.script}`;
+    };
+  });
+  const digits = SCRIPT === "digits";
+  $("subtitle").textContent = `A tiny neural network that learns to read handwritten ${digits ? "digits" : "Devanagari"}`;
+  $("drawTitle").textContent = digits ? "Draw any digit from 0 to 9" : "Draw a Devanagari character or numeral";
+  $("accHint").textContent = `A healthy run climbs past ${Math.round(100 * INFO.good)}%. ` +
+    `Guessing at random gives about ${(100 / INFO.count).toFixed(0)}%.`;
+  $("classTitle").textContent = digits ? "Whole digits, 0 to 9" : "Whole characters, all 46";
+  $("chartOpen").hidden = digits;
+  if (!digits) {
+    document.querySelector('nav button[data-view="draw"]').textContent = "Draw a character";
+    $("seenHint").textContent = "Your drawing, cropped and stretched to 28 by 28 squares, like the training images.";
+  }
+  INFO.chars.forEach((c, i) => {
+    const item = document.createElement("div");
+    item.innerHTML = "<b></b><span></span>";
+    item.firstChild.textContent = c;
+    item.lastChild.textContent = INFO.names[i];
+    $("chartList").appendChild(item);
+  });
+  $("chartOpen").onclick = () => $("chart").showModal();
+  $("chartClose").onclick = () => $("chart").close();
+})();
+
 // ---------- one image choice, shared by every tab ----------
 const images = (() => {
   let labels = null, loading = null, current = 0;
   const pickers = [], listeners = [];
 
   const load = () => {
-    loading = loading || fetch("/api/labels").then((r) => r.json()).then((l) => { labels = l; show(); return l; });
+    if (!labels) for (const p of pickers) p.text.textContent = "Loading images...";
+    loading = loading || fetch(api("/api/labels")).then((r) => r.json()).then((l) => { labels = l; show(); return l; });
     return loading;
   };
   function show() {
     for (const p of pickers) {
       p.number.value = current + 1;
-      if (labels) { p.number.max = labels.length; p.text.textContent = `of ${count(labels.length)}, a handwritten ${labels[current]}`; }
+      if (labels) { p.number.max = labels.length; p.text.textContent = `of ${count(labels.length)}, a handwritten ${named(labels[current])}`; }
     }
   }
   function choose(index) {
@@ -163,9 +206,10 @@ const images = (() => {
   }
   function build(box) {
     box.innerHTML = "<button aria-label='Previous image'>&lsaquo;</button><label class='field'>Image <input type='number' min='1' value='1'></label>" +
-      "<button aria-label='Next image'>&rsaquo;</button><select aria-label='Find a digit'><option value=''>Find a digit</option></select><span class='muted'></span>";
+      "<button aria-label='Next image'>&rsaquo;</button><select aria-label='Find a character'><option value=''></option></select><span class='muted'></span>";
     const [prev, label, next, find, text] = box.children, number = label.querySelector("input");
-    for (let d = 0; d < 10; d++) find.add(new Option(`Find a ${d}`, d));
+    find.options[0].text = `Find a ${INFO.noun}`;
+    INFO.chars.forEach((_, d) => find.add(new Option(named(d), d)));
     prev.onclick = () => choose(current - 1);
     next.onclick = () => choose(current + 1);
     number.onchange = () => choose(Number(number.value) - 1);
@@ -185,6 +229,7 @@ const images = (() => {
   ["trainPicker", "learnPicker", "explainPicker"].forEach((id) => build($(id)));
   return {
     load, choose,
+    label: (i) => (labels ? labels[i] : null),
     get current() { return current; },
     onChange: (f) => listeners.push(f),
     enable: (id, on) => $(id).querySelectorAll("button, input, select").forEach((el) => { el.disabled = !on; }),

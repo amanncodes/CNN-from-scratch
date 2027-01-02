@@ -1,4 +1,5 @@
 @font-face { font-family:Sora; src:url(fonts/sora-latin-wght-normal.woff2) format("woff2"); font-weight:100 800; font-display:swap; }
+@font-face { font-family:"Noto Devanagari"; src:url(fonts/noto-devanagari.woff2) format("woff2"); font-weight:100 900; font-display:swap; unicode-range:U+0900-097F, U+200C-200D, U+25CC; }
 @font-face { font-family:Inter; src:url(fonts/inter-latin-wght-normal.woff2) format("woff2"); font-weight:100 900; font-display:swap; }
 
 :root {
@@ -14,14 +15,14 @@
 body {
   height:100vh; height:100dvh; overflow:hidden;
   display:grid; grid-template-rows:auto minmax(0, 1fr) auto;
-  color:var(--text); font:clamp(12px, 1.6vh, 14px)/1.45 Inter, system-ui, sans-serif;
+  color:var(--text); font:clamp(12px, 1.6vh, 14px)/1.45 Inter, "Noto Devanagari", system-ui, sans-serif;
   font-variant-numeric:tabular-nums;
   background:
     linear-gradient(rgba(143,124,247,.05) 1px, transparent 1px) 0 0 / 28px 28px,
     linear-gradient(90deg, rgba(143,124,247,.05) 1px, transparent 1px) 0 0 / 28px 28px,
     var(--ink);
 }
-h1, h2, h3, .stat b, .verdict b { font-family:Sora, system-ui, sans-serif; }
+h1, h2, h3, .stat b, .verdict b { font-family:Sora, "Noto Devanagari", system-ui, sans-serif; }
 h1 { font-size:clamp(15px, 2.2vh, 19px); font-weight:650; letter-spacing:-.01em; }
 h2 { font-size:1.02em; font-weight:600; }
 h3 { font-size:.92em; font-weight:500; color:var(--muted); }
@@ -153,3 +154,13 @@ dt { font-weight:650; color:var(--gold); }
   .fit, .plot { flex:none; height:260px; }
 }
 @media (max-width:620px) { .stats, .flow, .quad { grid-template-columns:1fr; } nav { border-radius:14px; flex-wrap:wrap; } }
+
+/* ---------- script switch and Devanagari ---------- */
+.scripts { display:flex; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:4px; }
+.scripts button { background:none; border-color:transparent; color:var(--muted); border-radius:999px; }
+.scripts button.active { background:var(--gold); color:#251700; font-weight:650; }
+.devanagari .bar { grid-template-columns:1.9em 1fr 4em; }
+#chartList { display:grid; grid-template-columns:repeat(auto-fill, minmax(72px, 1fr)); gap:6px; }
+#chartList div { background:var(--raised); border-radius:8px; padding:6px; text-align:center; }
+#chartList b { display:block; font-size:24px; font-weight:500; }
+#chartList span { color:var(--muted); }

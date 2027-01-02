@@ -108,7 +108,7 @@
     $("lText").textContent =
       "The square on the right passes its correction back to the 25 pixels it came from, in proportion to the filter.";
     const goal = data.stride === 1 && data.padding === 0
-      ? `Goal here: raise the score of the digit ${data.label}.` : "Goal here: a simple practice score.";
+      ? `Goal here: raise the score of ${named(data.label)}.` : "Goal here: a simple practice score.";
     $("lExplain").textContent = `${goal} Where boxes overlap, corrections add up.` +
       (pos === out * out - 1 ? ` Done. The bias correction is ${fmt(dy.flat().reduce((a, v) => a + v, 0))}.` : "");
   }
@@ -133,7 +133,7 @@
       stride: $("lStride").value, padding: $("lPadding").value,
     });
     $("lText").textContent = "Loading (the first time reads MNIST)...";
-    const res = await fetch(`/api/learn/conv?${query}`);
+    const res = await fetch(api(`/api/learn/conv?${query}`));
     const body = await res.json();
     if (id !== loading) return;
     if (!res.ok) { $("lText").textContent = String(body.detail); return; }
@@ -142,7 +142,7 @@
     draw();
   }
 
-  for (let f = 0; f < 8; f++) $("lFilter").add(new Option(String(f + 1), String(f)));
+  for (let f = 0; f < INFO.filters[0]; f++) $("lFilter").add(new Option(String(f + 1), String(f)));
   ["lFilter", "lStride", "lPadding"].forEach((id) => { $(id).onchange = load; });
   images.onChange(() => { data = null; if (!$("learn").hidden) load(); });
   $("lMode").onchange = () => { stop(); pos = 0; draw(); };
