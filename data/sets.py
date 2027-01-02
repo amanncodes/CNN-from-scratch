@@ -9,11 +9,13 @@ MODELS = Path(__file__).resolve().parent.parent / "models"
 
 SETS = {
     "digits": {
-        "load": mnist.load, "prepare": to_mnist, "model": MODELS / "mnist_cnn.npz",
+        "load": mnist.load, "load_test": mnist.load_test,
+        "download": mnist.download, "prepare": to_mnist, "model": MODELS / "mnist_cnn.npz",
         "network": {},
     },
     "devanagari": {
-        "load": devanagari.load, "prepare": to_devanagari,
+        "load": devanagari.load, "load_test": devanagari.load_test,
+        "download": devanagari.download, "prepare": to_devanagari,
         "model": MODELS / "devanagari_cnn.npz",
         # 46 shapes need more filters than 10 do.
         "network": {"filters": (16, 32), "classes": 46, "dropout": 0.25},
