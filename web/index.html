@@ -3,134 +3,228 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CNN from scratch</title>
-  <link rel="stylesheet" href="style.css">
+  <title>CNN from scratch: watch a network learn to read digits</title>
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
-  <h1>CNN from scratch</h1>
-  <nav>
-    <button data-tab="train" class="active">Training</button>
-    <button data-tab="draw">Draw a digit</button>
-    <button data-tab="learn">Learn</button>
-    <button data-tab="explain">Explain</button>
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <div><h1>CNN from scratch</h1><p>A tiny neural network that learns to read handwritten digits</p></div>
+  </div>
+  <nav aria-label="Sections">
+    <button data-view="train" class="active">Watch it learn</button>
+    <button data-view="draw">Draw a digit</button>
+    <button data-view="learn">How it works</button>
+    <button data-view="explain">Why that answer</button>
   </nav>
 </header>
 
-<main id="train">
-  <section class="controls">
-    <button id="start" class="primary">Start</button>
-    <button id="step">Single step</button>
-    <button id="reset">Reset weights</button>
-    <label>Learning rate <input id="lr" type="range" min="-5" max="0" step="0.05"><output id="lrOut"></output></label>
-    <label>Probe test image <input id="probe" type="number" min="0" max="9999" value="0"></label>
-    <label>Replay <select id="run"><option value="">live</option></select></label>
-    <input id="frame" type="range" min="0" value="0" hidden>
+<!-- ================= Watch it learn ================= -->
+<main id="train" class="view">
+  <div class="toolbar">
+    <div class="group">
+      <button id="start" class="primary">Start learning</button>
+      <button id="step">One step <span class="q" data-term="step"></span></button>
+      <button id="reset">Start over</button>
+    </div>
+    <label class="field grow">Learning rate <span class="q" data-term="lr"></span>
+      <input id="lr" type="range" min="-5" max="0" step="0.05" value="-2.7">
+      <output id="lrOut">0.0020</output><em id="lrWord" class="chip good">good</em>
+    </label>
+    <label class="field">Epochs <span class="q" data-term="epoch"></span>
+      <select id="epochs"><option>1</option><option>3</option><option>5</option><option selected>10</option><option>20</option></select>
+    </label>
+    <label class="field">Replay <span class="q" data-term="replay"></span>
+      <select id="run"><option value="">Live</option></select>
+      <input id="frame" type="range" min="0" value="0" aria-label="Moment in the saved run" hidden>
+    </label>
+  </div>
+
+  <p id="status" class="banner" role="status">Connecting to the program on your computer...</p>
+
+  <div class="stats">
+    <div class="stat"><span>Epoch <i class="q" data-term="epoch"></i></span><b id="sEpoch">-</b><small id="sEpochLeft">&nbsp;</small><progress id="pEpoch" max="1" value="0"></progress></div>
+    <div class="stat"><span>Step <i class="q" data-term="step"></i></span><b id="sStep">-</b><small id="sStepLeft">&nbsp;</small><progress id="pStep" max="1" value="0"></progress></div>
+    <div class="stat"><span>Loss <i class="q" data-term="loss"></i></span><b id="sLoss">-</b><small>How wrong it is. Lower is better.</small></div>
+    <div class="stat"><span>Accuracy on new images <i class="q" data-term="val"></i></span><b id="sVal">-</b><small id="sTrain">&nbsp;</small></div>
+  </div>
+
+  <div class="subnav" data-group="train">
+    <button data-sub="journey" class="active">Follow one image</button>
+    <button data-sub="charts">Progress charts</button>
+    <button data-sub="health">Health check</button>
+  </div>
+
+  <section class="sub flow" data-group="train" data-name="journey">
+    <article class="card">
+      <h2>1. The image it is looking at</h2>
+      <div class="picker" id="trainPicker"></div>
+      <div class="fit"><canvas id="probeImg" aria-label="The handwritten image"></canvas></div>
+      <p id="probeText" class="hint">Pick any image. The network never trains on these.</p>
+    </article>
+    <article class="card">
+      <h2>2. Patterns it looks for <span class="q" data-term="filter"></span></h2>
+      <div class="fit"><div id="filters" class="tiles" style="--cols:2;--rows:4"></div></div>
+      <p class="hint"><span class="key pos"></span>wants ink here <span class="key neg"></span>wants blank here</p>
+    </article>
+    <article class="card">
+      <h2>3. Where it found them <span class="q" data-term="fmap"></span></h2>
+      <h3>First layer</h3>
+      <div class="fit"><div id="maps1" class="tiles" style="--cols:4;--rows:2"></div></div>
+      <h3>Second layer: patterns made of patterns</h3>
+      <div class="fit tall"><div id="maps2" class="tiles" style="--cols:4;--rows:4"></div></div>
+      <p class="hint">Brighter means a stronger match.</p>
+    </article>
+    <article class="card">
+      <h2>4. Its guess <span class="q" data-term="prob"></span></h2>
+      <p class="verdict"><b id="probeGuess">-</b><span id="probeVerdict">Waiting for the first picture</span></p>
+      <div id="probs" class="bars fill"></div>
+    </article>
   </section>
-  <p id="status">Connecting...</p>
-  <section class="stats">
-    <div>Step<b id="sStep">-</b></div>
-    <div>Epoch<b id="sEpoch">-</b></div>
-    <div>Batch loss<b id="sLoss">-</b></div>
-    <div>Batch accuracy<b id="sTrain">-</b></div>
-    <div>Validation accuracy<b id="sVal">-</b></div>
+
+  <section class="sub duo" data-group="train" data-name="charts" hidden>
+    <article class="card"><h2>Loss over time <span class="q" data-term="loss"></span></h2><div class="plot"><canvas id="lossChart"></canvas></div><p class="hint">A healthy run drops quickly, then flattens close to zero. The jagged line is normal.</p></article>
+    <article class="card"><h2>Accuracy on new images <span class="q" data-term="val"></span></h2><div class="plot"><canvas id="accChart"></canvas></div><p class="hint">A healthy run climbs past 95%. Guessing at random gives about 10%.</p></article>
   </section>
-  <section class="grid">
-    <article><h2>Loss (log scale)</h2><canvas id="lossChart" width="480" height="200"></canvas></article>
-    <article><h2>Validation accuracy</h2><canvas id="accChart" width="480" height="200"></canvas></article>
-    <article><h2>First-layer filters <small>red positive, blue negative</small></h2><div id="filters" class="tiles"></div></article>
-    <article><h2>Probe image and prediction</h2><div class="row"><canvas id="probeImg" class="big"></canvas><div id="probs" class="bars"></div></div></article>
-    <article class="wide"><h2>Feature maps after conv 1</h2><div id="maps1" class="tiles"></div></article>
-    <article class="wide"><h2>Feature maps after conv 2</h2><div id="maps2" class="tiles"></div></article>
-    <article><h2>Mean gradient size</h2><div id="grads" class="bars"></div></article>
-    <article><h2>Dead ReLUs in the last batch</h2><div id="dead" class="bars"></div></article>
+
+  <section class="sub duo" data-group="train" data-name="health" hidden>
+    <article class="card"><h2>Size of the corrections <span class="q" data-term="grad"></span></h2><div id="grads" class="bars wide"></div><p class="hint">Each row is one part of the network. All near zero means it has stopped learning.</p></article>
+    <article class="card"><h2>Detectors that stayed silent <span class="q" data-term="dead"></span></h2><div id="dead" class="bars wide"></div><p class="hint">0% is ideal. A high number means part of the network has switched off.</p></article>
   </section>
 </main>
 
-<main id="draw" hidden>
-  <section class="grid">
-    <article>
-      <h2>Draw a digit from 0 to 9</h2>
-      <canvas id="pad" width="280" height="280"></canvas>
-      <div class="controls">
+<!-- ================= Draw a digit ================= -->
+<main id="draw" class="view" hidden>
+  <section class="draw-grid">
+    <article class="card">
+      <h2>Draw any digit from 0 to 9</h2>
+      <div class="fit"><canvas id="pad" width="280" height="280" aria-label="Drawing area"></canvas></div>
+      <div class="group">
         <button id="clear">Clear</button>
-        <label>Model <select id="source"><option value="saved">saved (trained)</option><option value="live">live (training tab)</option></select></label>
+        <label class="field">Who guesses? <span class="q" data-term="model"></span>
+          <select id="source"><option value="saved">The trained network</option><option value="live">The one in "Watch it learn"</option></select>
+        </label>
       </div>
     </article>
-    <article>
-      <h2>Prediction <b id="guess"></b></h2>
-      <div id="drawProbs" class="bars"></div>
-      <h2>What the network sees</h2>
-      <canvas id="seen" class="big"></canvas>
+    <article class="card">
+      <h2>The guess <span class="q" data-term="prob"></span></h2>
+      <p class="verdict"><b id="guess">?</b><span id="guessText">Draw with your mouse or finger, then let go.</span></p>
+      <div id="drawProbs" class="bars fill"></div>
     </article>
-    <article class="wide"><h2>Feature maps after conv 1</h2><div id="drawMaps" class="tiles"></div></article>
+    <article class="card">
+      <h2>What the network receives <span class="q" data-term="prep"></span></h2>
+      <div class="fit tall"><canvas id="seen"></canvas></div>
+      <p class="hint">Your drawing, shrunk to 28 by 28 squares and centred.</p>
+      <h3>What its first layer notices</h3>
+      <div class="fit"><div id="drawMaps" class="tiles" style="--cols:4;--rows:2"></div></div>
+    </article>
   </section>
 </main>
-<main id="learn" hidden>
-  <h2 class="section">1. The sliding kernel</h2>
-  <section class="controls">
-    <label>Test image <input id="lImage" type="number" min="0" max="9999" value="0"></label>
-    <label>Filter <select id="lFilter"></select></label>
-    <label>Stride <select id="lStride"><option>1</option><option>2</option><option>3</option></select></label>
-    <label>Padding <select id="lPadding"><option>0</option><option>1</option><option>2</option></select></label>
-    <label>Pass <select id="lMode"><option value="forward">forward</option><option value="backward">backward</option></select></label>
-  </section>
-  <section class="controls">
-    <button id="lPlay" class="primary">Play</button>
-    <button id="lBack">Previous</button>
-    <button id="lNext">Next</button>
-    <button id="lEnd">Finish</button>
-    <label>Speed <input id="lSpeed" type="range" min="1" max="60" value="4"></label>
-    <span id="lPos"></span>
-  </section>
-  <p id="lSize" class="note"></p>
-  <section class="grid">
-    <article><h2 id="lLeftTitle"></h2><canvas id="lLeft" class="map" width="336" height="336"></canvas></article>
-    <article><h2 id="lRightTitle"></h2><canvas id="lRight" class="map" width="336" height="336"></canvas></article>
-    <article class="wide">
-      <div class="sum"><div id="lA"></div><span id="lOp1"></span><div id="lB"></div><span>=</span><div id="lC"></div></div>
-      <p id="lText"></p>
-      <p id="lExplain" class="note"></p>
-    </article>
-    <article class="wide" id="lDwBox" hidden><h2>dL/dW so far: the sum of (patch x upstream gradient) over every position visited</h2><div id="lDw"></div></article>
+
+<!-- ================= How it works ================= -->
+<main id="learn" class="view" hidden>
+  <div class="subnav" data-group="learn">
+    <button data-sub="kernel" class="active">A filter slides over the image</button>
+    <button data-sub="pool">Pooling shrinks the result</button>
+  </div>
+
+  <section class="sub kernel" data-group="learn" data-name="kernel">
+    <div class="toolbar">
+      <div class="picker" id="learnPicker"></div>
+      <label class="field">Filter <span class="q" data-term="filter"></span><select id="lFilter"></select></label>
+      <label class="field">Stride <span class="q" data-term="stride"></span><select id="lStride"><option>1</option><option>2</option><option>3</option></select></label>
+      <label class="field">Padding <span class="q" data-term="padding"></span><select id="lPadding"><option>0</option><option>1</option><option>2</option></select></label>
+      <label class="field">Direction <span class="q" data-term="pass"></span><select id="lMode"><option value="forward">Forward: make the guess</option><option value="backward">Backward: learn from it</option></select></label>
+    </div>
+    <div class="toolbar">
+      <div class="group">
+        <button id="lPlay" class="primary">Play</button>
+        <button id="lBack">Back</button>
+        <button id="lNext">Next</button>
+        <button id="lEnd">Skip to end</button>
+      </div>
+      <label class="field">Speed <input id="lSpeed" type="range" min="1" max="60" value="4"></label>
+      <span id="lPos" class="muted"></span>
+      <span id="lSize" class="muted"></span>
+    </div>
+    <div class="maps">
+      <article class="card"><h2 id="lLeftTitle">Image</h2><div class="fit"><canvas id="lLeft" width="336" height="336"></canvas></div></article>
+      <article class="card"><h2 id="lRightTitle">Result</h2><div class="fit"><canvas id="lRight" width="336" height="336"></canvas></div></article>
+      <article class="card calc">
+        <p id="lText" class="lead">Loading...</p>
+        <div class="sum"><figure><div id="lA"></div><figcaption id="lCapA"></figcaption></figure><span id="lOp1"></span><figure><div id="lB"></div><figcaption>the filter</figcaption></figure><span>=</span><figure><div id="lC"></div><figcaption id="lCapC"></figcaption></figure></div>
+        <div id="lDwBox" hidden><div id="lDw"></div><p class="hint">How the filter itself should change, added up so far. <span class="q" data-term="grad"></span></p></div>
+        <p id="lExplain" class="hint"></p>
+      </article>
+    </div>
   </section>
 
-  <h2 class="section">2. Where pooling sends the gradient</h2>
-  <p class="note">Edit any number. Hover over or tap an output cell to follow its 2x2 window.</p>
-  <section class="controls"><button id="pRandom">Random numbers</button></section>
-  <section class="grid">
-    <article><h2>Input X</h2><div id="pX"></div><h2>Gradient arriving from above, dL/dY</h2><div id="pDy"></div></article>
-    <article><h2>Max pooling: output</h2><div id="pMaxY"></div><h2>dL/dX: only the winner receives it</h2><div id="pMaxDx"></div></article>
-    <article><h2>Average pooling: output</h2><div id="pAvgY"></div><h2>dL/dX: each gets a quarter</h2><div id="pAvgDx"></div></article>
+  <section class="sub pool" data-group="learn" data-name="pool" hidden>
+    <div class="toolbar">
+      <p class="lead grow">Pooling keeps a summary of every 2 by 2 block, so the next layer has less to read. <span class="q" data-term="pool"></span></p>
+      <button id="pRandom">New numbers</button>
+    </div>
+    <div class="trio">
+      <article class="card"><h2>Input numbers (edit any)</h2><div id="pX" class="big"></div><h2>Correction coming back <span class="q" data-term="grad"></span></h2><div id="pDy" class="big"></div></article>
+      <article class="card"><h2>Max pooling keeps the largest</h2><div id="pMaxY" class="big"></div><h3>Only the winner gets the correction</h3><div id="pMaxDx" class="big"></div></article>
+      <article class="card"><h2>Average pooling takes the mean</h2><div id="pAvgY" class="big"></div><h3>All four share it equally</h3><div id="pAvgDx" class="big"></div></article>
+    </div>
+    <p class="hint">Hover or tap an output square to see which four inputs it came from.</p>
   </section>
 </main>
-<main id="explain" hidden>
-  <h2 class="section">1. Which pixels drove the decision?</h2>
-  <section class="controls">
-    <label>Test image <input id="eImage" type="number" min="0" max="9999" value="0"></label>
-    <button id="eMistake">Show a mistake</button>
-    <label>Explain the digit <select id="eTarget"><option value="-1">predicted</option></select></label>
-    <label>Cover size <select id="ePatch"><option>4</option><option selected>6</option><option>8</option><option>10</option></select></label>
+
+<!-- ================= Why that answer ================= -->
+<main id="explain" class="view" hidden>
+  <div class="subnav" data-group="explain">
+    <button data-sub="why" class="active">Which parts of the image mattered</button>
+    <button data-sub="likes">What each detector likes</button>
+  </div>
+
+  <section class="sub why" data-group="explain" data-name="why">
+    <div class="toolbar">
+      <div class="picker" id="explainPicker"></div>
+      <button id="eMistake">Show one it gets wrong</button>
+      <label class="field">Explain the digit <select id="eTarget"><option value="-1">it guessed</option></select></label>
+      <label class="field">Cover size <span class="q" data-term="occlusion"></span><select id="ePatch"><option>4</option><option selected>6</option><option>8</option><option>10</option></select></label>
+    </div>
+    <p id="eText" class="banner">Loading...</p>
+    <div class="quad">
+      <article class="card"><h2>The image</h2><div class="fit"><canvas id="eInput"></canvas></div></article>
+      <article class="card"><h2>Sensitive pixels <span class="q" data-term="saliency"></span></h2><div class="fit"><canvas id="eSaliency"></canvas></div><p class="hint">Bright pixels would change the answer most if nudged.</p></article>
+      <article class="card"><h2>Cover-up test <span class="q" data-term="occlusion"></span></h2><div class="fit"><canvas id="eOcclusion"></canvas></div><p class="hint"><span class="key pos"></span>hiding it hurts <span class="key neg"></span>hiding it helps</p></article>
+      <article class="card"><h2>Confidence <span class="q" data-term="prob"></span></h2><div id="eProbs" class="bars fill"></div></article>
+    </div>
   </section>
-  <p id="eText">Loading...</p>
-  <section class="grid">
-    <article><h2>Image</h2><canvas id="eInput" class="map"></canvas></article>
-    <article><h2>Saliency: size of d score / d pixel</h2><canvas id="eSaliency" class="map"></canvas></article>
-    <article><h2>Occlusion: red lowers the probability when covered, blue raises it</h2><canvas id="eOcclusion" class="map"></canvas>
-      <p class="note">Each cell is one position of the cover, placed at its top left corner.</p></article>
-    <article><h2>Prediction</h2><div id="eProbs" class="bars"></div></article>
-  </section>
-  <h2 class="section">2. What input excites each neuron most?</h2>
-  <p class="note">Found by gradient ascent on the pixels. Filters show only the patch their neuron sees: 5x5 for conv 1, 14x14 for conv 2. Digit images often look like noise with hints of a shape, because nothing forces them to look like handwriting.</p>
-  <section class="controls"><button id="eMax" class="primary">Compute</button></section>
-  <section class="grid">
-    <article class="wide"><h2>Conv 1 filters</h2><div id="eConv1" class="tiles"></div></article>
-    <article class="wide"><h2>Conv 2 filters</h2><div id="eConv2" class="tiles"></div></article>
-    <article class="wide"><h2>Digits 0 to 9</h2><div id="eClass" class="tiles"></div></article>
+
+  <section class="sub likes" data-group="explain" data-name="likes" hidden>
+    <div class="toolbar">
+      <p class="lead grow">Here the computer invents the picture that excites each detector most. <span class="q" data-term="maximize"></span></p>
+      <button id="eMax" class="primary">Create the pictures</button>
+    </div>
+    <div class="trio">
+      <article class="card"><h2>First layer: tiny edges (5 by 5)</h2><div class="fit"><div id="eConv1" class="tiles" style="--cols:2;--rows:4"></div></div></article>
+      <article class="card"><h2>Second layer: corners and curves (14 by 14)</h2><div class="fit"><div id="eConv2" class="tiles" style="--cols:4;--rows:4"></div></div></article>
+      <article class="card"><h2>Whole digits, 0 to 9</h2><div class="fit"><div id="eClass" class="tiles" style="--cols:2;--rows:5"></div></div><p class="hint">These look like static. The network learned clues, not how to write.</p></article>
+    </div>
   </section>
 </main>
-<script src="app.js"></script>
-<script src="learn.js"></script>
-<script src="explain.js"></script>
+
+<footer>
+  <button id="glossaryOpen" class="link">All terms explained</button>
+  <a class="credit" href="https://github.com/amanncodes" target="_blank" rel="noopener">
+    <span>Made by amanncodes</span>
+    <span class="avatar"><span aria-hidden="true">a</span><img src="https://github.com/amanncodes.png?size=64" alt="" onerror="this.remove()"></span>
+  </a>
+</footer>
+
+<div id="pop" role="tooltip" hidden></div>
+<dialog id="glossary"><div class="dialog-head"><h2>Terms explained</h2><button id="glossaryClose">Close</button></div><dl id="terms"></dl></dialog>
+
+<script src="ui.js?v=5"></script>
+<script src="app.js?v=5"></script>
+<script src="draw.js?v=5"></script>
+<script src="learn.js?v=5"></script>
+<script src="explain.js?v=5"></script>
 </body>
 </html>
