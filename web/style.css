@@ -164,3 +164,8 @@ dt { font-weight:650; color:var(--gold); }
 #chartList div { background:var(--raised); border-radius:8px; padding:6px; text-align:center; }
 #chartList b { display:block; font-size:24px; font-weight:500; }
 #chartList span { color:var(--muted); }
+
+/* A hosted copy plays a recording, so the training controls are not shown. */
+body.public .live-only { display:none; }
+body.public .replay { flex:1; }
+body.public .replay input[type="range"] { flex:1; }
