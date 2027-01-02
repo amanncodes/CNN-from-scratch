@@ -31,6 +31,8 @@ class Layer:
     def __init__(self):
         self.params = {}
         self.grads = {}
+        self.buffers = {}       # saved with the model, but not trained
+        self.training = False   # Sequential.loss_and_grads switches this on
 
     def forward(self, x):
         raise NotImplementedError
@@ -176,8 +178,11 @@ class AvgPool2D(Layer):
 class ReLU(Layer):
     def forward(self, x):
         self.mask = x > 0
-        self.out = x * self.mask
-        return self.out
+        out = x * self.mask
+        if self.training:
+            # Which channels or units fired anywhere in this training batch.
+            self.fired = self.mask.any(axis=(0, 2, 3) if x.ndim == 4 else 0)
+        return out
 
     def backward(self, dout):
         return dout * self.mask
@@ -208,3 +213,73 @@ class Linear(Layer):
         self.grads["W"] = self.x.T @ dout
         self.grads["b"] = dout.sum(axis=0)
         return dout @ self.params["W"].T
+
+
+class BatchNorm(Layer):
+    """Normalize each channel (4D input) or feature (2D input) over the batch,
+    then scale by gamma and shift by beta, which are learned.
+
+    Training uses the mean and variance of the batch and keeps a running
+    average of them. Outside training the running average is used, so that
+    the answer for one image does not depend on its neighbours.
+    """
+
+    def __init__(self, features, momentum=0.1, eps=1e-5, dtype=np.float32):
+        super().__init__()
+        self.momentum, self.eps = momentum, eps
+        self.params = {"gamma": np.ones(features, dtype=dtype),
+                       "beta": np.zeros(features, dtype=dtype)}
+        self.buffers = {"mean": np.zeros(features, dtype=dtype),
+                        "var": np.ones(features, dtype=dtype)}
+
+    def forward(self, x):
+        self.axes = (0, 2, 3) if x.ndim == 4 else (0,)
+        shape = (1, -1, 1, 1) if x.ndim == 4 else (1, -1)
+        gamma, beta = (self.params[k].reshape(shape) for k in ("gamma", "beta"))
+        self.used_batch = self.training
+        if self.training:
+            mean, var = x.mean(axis=self.axes), x.var(axis=self.axes)
+            n = x.size // x.shape[1]            # values per channel
+            m = self.momentum
+            self.buffers["mean"] *= 1 - m
+            self.buffers["mean"] += m * mean
+            self.buffers["var"] *= 1 - m
+            self.buffers["var"] += m * var * n / max(n - 1, 1)   # unbiased
+        else:
+            mean, var = self.buffers["mean"], self.buffers["var"]
+        self.std = np.sqrt(var + self.eps).reshape(shape)
+        self.xhat = (x - mean.reshape(shape)) / self.std
+        return gamma * self.xhat + beta
+
+    def backward(self, dout):
+        shape = self.std.shape
+        self.grads["gamma"] = (dout * self.xhat).sum(axis=self.axes)
+        self.grads["beta"] = dout.sum(axis=self.axes)
+        d = dout * self.params["gamma"].reshape(shape)      # dL/dxhat
+        if self.used_batch:
+            # The mean and variance depend on x too.
+            d = (d - d.mean(axis=self.axes, keepdims=True)
+                 - self.xhat * (d * self.xhat).mean(axis=self.axes, keepdims=True))
+        return d / self.std
+
+
+class Dropout(Layer):
+    """While training, zero each value with probability p and scale the rest
+    by 1 / (1 - p). Outside training it does nothing."""
+
+    def __init__(self, p=0.5, rng=None):
+        super().__init__()
+        if not 0 <= p < 1:
+            raise ValueError("p must be in [0, 1)")
+        self.p, self.rng = p, rng or np.random.default_rng()
+
+    def forward(self, x):
+        if not self.training or self.p == 0:
+            self.mask = None
+            return x
+        keep = self.rng.random(x.shape) >= self.p
+        self.mask = keep.astype(x.dtype) / (1 - self.p)
+        return x * self.mask
+
+    def backward(self, dout):
+        return dout if self.mask is None else dout * self.mask
