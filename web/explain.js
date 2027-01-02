@@ -1,7 +1,7 @@
 "use strict";
-// The Explain tab. Uses the drawing helpers from app.js.
+// "Why that answer".
 (() => {
-  let request = 0, wrong = null, next = 0, loaded = false;
+  let request = 0, wrong = null, next = -1, stale = true;
 
   async function get(url) {
     const res = await fetch(url);
@@ -9,27 +9,30 @@
     if (!res.ok) throw new Error(String(body.detail));
     return body;
   }
+  function say(text, kind = "") {
+    $("eText").textContent = text;
+    $("eText").className = `banner ${kind}`;
+  }
 
   async function load() {
     const id = ++request;
-    const query = new URLSearchParams({
-      image: Math.max(0, Math.trunc(Number($("eImage").value)) || 0),
-      target: $("eTarget").value, patch: $("ePatch").value,
-    });
+    stale = false;
+    const query = new URLSearchParams({ image: images.current, target: $("eTarget").value, patch: $("ePatch").value });
+    say("Working it out...");
     try {
       const d = await get(`/api/explain?${query}`);
       if (id !== request) return;
-      const guess = d.probs.indexOf(Math.max(...d.probs));
-      $("eText").textContent =
-        `Image ${d.index}: true digit ${d.label}, predicted ${guess}. Explaining the digit ${d.target} ` +
-        `(probability ${(100 * d.base).toFixed(1)}%).`;
+      const guess = argmax(d.probs), right = guess === d.label;
+      say((right ? `Correct: this is a ${d.label} and the network says ${guess}.`
+                 : `Mistake: this is a ${d.label} but the network says ${guess}.`) +
+          ` The pictures show what affects its confidence in "${d.target}", now ${sure(d.base)}.`, right ? "good" : "bad");
       heat($("eInput"), d.image, gray);
       const top = maxAbs(d.saliency);
-      heat($("eSaliency"), d.saliency, (v) => ramp(viridis, v / top));
+      heat($("eSaliency"), d.saliency, (v) => ramp(GLOW, v / top));
       heat($("eOcclusion"), d.occlusion, diverging(maxAbs(d.occlusion)));
       bars($("eProbs"), probRows(d.probs), 1);
     } catch (err) {
-      $("eText").textContent = err.message;
+      if (id === request) say(err.message, "bad");
     }
   }
 
@@ -37,23 +40,23 @@
     try {
       wrong = wrong || (await get("/api/mistakes"));
     } catch (err) {
-      $("eText").textContent = err.message;
-      return;
+      return say(err.message, "bad");
     }
-    if (!wrong.length) return;
-    $("eImage").value = wrong[next++ % wrong.length];
+    if (!wrong.length) return say("It gets every test image right.", "good");
+    next = (next + 1) % wrong.length;
     $("eTarget").value = "-1";
-    load();
+    if (images.current === wrong[next]) load();
+    else images.choose(wrong[next]);        // loads through onChange
   }
 
   async function computeMax() {
     $("eMax").disabled = true;
-    $("eMax").textContent = "Computing...";
+    $("eMax").textContent = "Creating, a few seconds...";
     try {
       const d = await get("/api/maximize");
       for (const [key, box] of [["conv1", "eConv1"], ["conv2", "eConv2"], ["class", "eClass"]])
-        tiles($(box), d[key], () => gray);
-      $("eMax").textContent = "Compute again";
+        tiles($(box), d[key], () => gray, (i) => (key === "class" ? `Digit ${i}` : `Detector ${i + 1}`));
+      $("eMax").textContent = "Create them again";
     } catch (err) {
       $("eMax").textContent = err.message;
     }
@@ -61,10 +64,9 @@
   }
 
   for (let d = 0; d < 10; d++) $("eTarget").add(new Option(String(d), String(d)));
-  ["eImage", "eTarget", "ePatch"].forEach((id) => { $(id).onchange = load; });
+  ["eTarget", "ePatch"].forEach((id) => { $(id).onchange = load; });
+  images.onChange(() => { stale = true; if (!$("explain").hidden) load(); });
   $("eMistake").onclick = showMistake;
   $("eMax").onclick = computeMax;
-  document.querySelector('nav button[data-tab="explain"]').addEventListener("click", () => {
-    if (!loaded) { loaded = true; load(); }
-  });
+  addEventListener("viewchange", () => { if (!$("explain").hidden && stale) { images.load(); load(); } });
 })();
