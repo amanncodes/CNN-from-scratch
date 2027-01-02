@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CNN from scratch: watch a network learn to read digits</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header>
@@ -32,20 +32,20 @@
       <button id="step">One step <span class="q" data-term="step"></span></button>
       <button id="reset">Start over</button>
     </div>
-    <label class="field grow">Learning rate <span class="q" data-term="lr"></span>
+    <label class="field grow live-only">Learning rate <span class="q" data-term="lr"></span>
       <input id="lr" type="range" min="-5" max="0" step="0.05" value="-2.7">
       <output id="lrOut">0.0020</output><em id="lrWord" class="chip good">good</em>
     </label>
-    <label class="field">Epochs <span class="q" data-term="epoch"></span>
+    <label class="field live-only">Epochs <span class="q" data-term="epoch"></span>
       <select id="epochs"><option>1</option><option>3</option><option>5</option><option selected>10</option><option>20</option></select>
     </label>
-    <label class="field">Replay <span class="q" data-term="replay"></span>
-      <select id="run"><option value="">Live</option></select>
+    <label class="field replay">Replay <span class="q" data-term="replay"></span>
+      <select id="run" class="live-only"><option value="">Live</option></select>
       <input id="frame" type="range" min="0" value="0" aria-label="Moment in the saved run" hidden>
     </label>
   </div>
 
-  <p id="status" class="banner" role="status">Connecting to the program on your computer...</p>
+  <p id="status" class="banner" role="status">Connecting...</p>
 
   <div class="stats">
     <div class="stat"><span>Epoch <i class="q" data-term="epoch"></i></span><b id="sEpoch">-</b><small id="sEpochLeft">&nbsp;</small><progress id="pEpoch" max="1" value="0"></progress></div>
@@ -107,7 +107,7 @@
       <div class="fit"><canvas id="pad" width="280" height="280" aria-label="Drawing area"></canvas></div>
       <div class="group">
         <button id="clear">Clear</button>
-        <label class="field">Who guesses? <span class="q" data-term="model"></span>
+        <label class="field live-only">Who guesses? <span class="q" data-term="model"></span>
           <select id="source"><option value="saved">The trained network</option><option value="live">The one in "Watch it learn"</option></select>
         </label>
       </div>
@@ -227,11 +227,11 @@
 <dialog id="chart"><div class="dialog-head"><h2>The 46 characters</h2><button id="chartClose">Close</button></div><div id="chartList"></div></dialog>
 <dialog id="glossary"><div class="dialog-head"><h2>Terms explained</h2><button id="glossaryClose">Close</button></div><dl id="terms"></dl></dialog>
 
-<script src="scripts.js?v=6"></script>
-<script src="ui.js?v=6"></script>
-<script src="app.js?v=6"></script>
-<script src="draw.js?v=6"></script>
-<script src="learn.js?v=6"></script>
-<script src="explain.js?v=6"></script>
+<script src="scripts.js?v=7"></script>
+<script src="ui.js?v=7"></script>
+<script src="app.js?v=7"></script>
+<script src="draw.js?v=7"></script>
+<script src="learn.js?v=7"></script>
+<script src="explain.js?v=7"></script>
 </body>
 </html>
