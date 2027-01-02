@@ -52,6 +52,14 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
     app = FastAPI(lifespan=lifespan)
     # Only answer to local names, so that other websites cannot reach the app.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL)
+
+    @app.middleware("http")
+    async def revalidate(request, call_next):
+        # Without this a browser can keep showing an old page after an update.
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.state.trainer = trainer
 
     @app.websocket("/ws")
@@ -67,11 +75,14 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
         async def send():
             seq, status = trainer.seq, trainer.status()
             while True:
+                # Read the status first, send it second: a "finished" status
+                # then never overtakes the final picture.
+                now = trainer.status()
                 if trainer.seq != seq:
                     seq = trainer.seq
                     await socket.send_json({"type": "snapshot", "snapshot": trainer.latest})
-                if trainer.status() != status:
-                    status = trainer.status()
+                if now != status:
+                    status = now
                     await socket.send_json({"type": "status", "status": status})
                 await asyncio.sleep(0.1)      # at most 10 frames a second
 
@@ -136,6 +147,11 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
         return clean({"image": x[i][0], "label": int(y[i]), "probs": probs, "target": t,
                       "saliency": saliency(model, x[i], t), "occlusion": drops,
                       "base": base, "index": i}, digits=6)
+
+    @app.get("/api/labels")
+    def labels():
+        """The true digit of every test image, for the image pickers."""
+        return test_set()[1].tolist()
 
     @app.get("/api/mistakes")
     def mistakes():
