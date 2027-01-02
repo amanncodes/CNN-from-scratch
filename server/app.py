@@ -1,7 +1,12 @@
-"""Dashboard and drawing canvas.  Run with:  python -m server.app"""
+"""Dashboard and drawing canvas.  Run with:  python -m server.app
+
+Add --public to host it for other people. In that mode nobody can train or
+change the network: "Watch it learn" plays a recorded run instead.
+"""
 import argparse
 import asyncio
 import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
@@ -9,7 +14,7 @@ from urllib.parse import urlparse
 
 import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -17,8 +22,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from data import mnist
 from data.sets import SETS, build
 from server.learn import conv_view, pool_view
+from server.prepare import CACHE, favourite_pictures, wrong_answers
+from server.record import FOLDER as RECORDINGS
 from server.trainer import Trainer
-from viz.explain import maximize, occlusion, saliency
+from viz.explain import occlusion, saliency
 from viz.snapshot import clean, probe
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,8 +59,9 @@ class Once:
 class Script:
     """Everything belonging to one script: data, trained model, live trainer."""
 
-    def __init__(self, name, load_data, run_root, model_path):
+    def __init__(self, name, load_data, run_root, model_path, load_test=None):
         self.name, self.data = name, Once(load_data)
+        self.test = Once(load_test or (lambda: self.data()[2]))
         self.runs = Path(run_root)
         self.trainer = Trainer(self.data, self.runs,
                                build=lambda seed=0: build(name, seed))
@@ -61,7 +69,7 @@ class Script:
                       if Path(model_path).exists() else None)
 
     def test_set(self):
-        return self.data()[2]
+        return self.test()
 
     def saved_copy(self):
         if self.saved is None:
@@ -77,13 +85,17 @@ class Script:
 
 
 def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
-               load_devanagari=None):
+               load_devanagari=None, public=False, hosts=(), load_test=None,
+               cache_root=CACHE):
     run_root = Path(run_root)
+    allowed = LOCAL + [h for h in hosts if h]
     scripts = {
         "digits": Script("digits", load_data, run_root,
-                         model_path or SETS["digits"]["model"]),
+                         model_path or SETS["digits"]["model"],
+                         load_test or (mnist.load_test if public else None)),
         "devanagari": Script("devanagari", load_devanagari or SETS["devanagari"]["load"],
-                             run_root / "devanagari", SETS["devanagari"]["model"]),
+                             run_root / "devanagari", SETS["devanagari"]["model"],
+                             SETS["devanagari"]["load_test"] if public else None),
     }
 
     def chosen(script: str = Query("digits", pattern="^(digits|devanagari)$")):
@@ -96,8 +108,8 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
             s.trainer.stop()
 
     app = FastAPI(lifespan=lifespan)
-    # Only answer to local names, so that other websites cannot reach the app.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL)
+    # Only answer to known names, so that other websites cannot reach the app.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed)
 
     @app.middleware("http")
     async def revalidate(request, call_next):
@@ -111,7 +123,8 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
     @app.websocket("/ws")
     async def ws(socket: WebSocket, s: Script = Depends(chosen)):
         origin = socket.headers.get("origin")
-        if origin and urlparse(origin).hostname not in LOCAL:
+        # A public site has no live training: visitors would share one network.
+        if public or (origin and urlparse(origin).hostname not in allowed):
             await socket.close(code=1008)
             return
         await socket.accept()
@@ -149,7 +162,8 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
     def predict(d: Drawing, s: Script = Depends(chosen)):
         if not 28 <= d.size <= 600 or len(d.pixels) != d.size ** 2:
             raise HTTPException(422, "pixels must be a size x size image")
-        model = s.trainer.model_copy() if d.source == "live" else s.saved_copy()
+        live = d.source == "live" and not public
+        model = s.trainer.model_copy() if live else s.saved_copy()
         img = np.clip(np.array(d.pixels, dtype=np.float64), 0, 1).reshape(d.size, d.size)
         shape = SETS[s.name]["prepare"](img)
         if shape is None:
@@ -192,19 +206,33 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
         """The true class of every test image, for the image pickers."""
         return s.test_set()[1].tolist()
 
+    def prepared(s, key, work):
+        """On a public site, use what `python -m server.prepare` worked out."""
+        path = Path(cache_root) / f"{s.name}.json"
+        if public and path.exists():
+            return json.loads(path.read_text())[key]
+        return work(s.saved_copy())
+
     @app.get("/api/mistakes")
     def mistakes(s: Script = Depends(chosen)):
-        x, y = s.test_set()
-        return np.flatnonzero(s.saved_copy().predict_proba(x).argmax(1) != y).tolist()
+        return prepared(s, "mistakes", lambda model: wrong_answers(model, *s.test_set()))
 
     @app.get("/api/maximize")
     def activation_maximization(s: Script = Depends(chosen)):
-        model = s.saved_copy()
-        counts = {"conv1": len(model.layers[0].params["W"]),
-                  "conv2": len(model.layers[3].params["W"]),
-                  "class": len(model.layers[-1].params["b"])}
-        return clean({name: [maximize(model, name, i) for i in range(n)]
-                      for name, n in counts.items()}, digits=3)
+        return prepared(s, "maximize", favourite_pictures)
+
+    @app.get("/api/config")
+    def config():
+        return {"public": public}
+
+    @app.get("/api/recording")
+    def recording(s: Script = Depends(chosen)):
+        path = RECORDINGS / f"{s.name}.json.gz"
+        if not path.exists():
+            raise HTTPException(404, "No recording. Run: python -m server.record --data " + s.name)
+        # The file is stored compressed and the browser unpacks it.
+        return Response(path.read_bytes(), media_type="application/json",
+                        headers={"Content-Encoding": "gzip"})
 
     @app.get("/api/runs")
     def runs(s: Script = Depends(chosen)):
@@ -234,12 +262,19 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
 def main():
     import uvicorn
 
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--port", type=int, default=8000)
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--public", action="store_true", help="host it for other people")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
     args = ap.parse_args()
+    # Render sets the first of these. Use the second for a domain of your own.
+    hosts = [os.environ.get("RENDER_EXTERNAL_HOSTNAME"),
+             *os.environ.get("ALLOWED_HOSTS", "").split(",")]
     mnist.download()
-    print(f"open http://127.0.0.1:{args.port}")
-    uvicorn.run(create_app(), host="127.0.0.1", port=args.port, log_level="warning")
+    address = "0.0.0.0" if args.public else "127.0.0.1"
+    print(f"open http://127.0.0.1:{args.port}", flush=True)
+    uvicorn.run(create_app(public=args.public, hosts=hosts), host=address,
+                port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":
