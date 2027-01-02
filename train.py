@@ -6,13 +6,14 @@ from pathlib import Path
 
 import numpy as np
 
-from data import mnist
+from data.sets import SETS
 from nn import DEFAULT_LR, OPTIMIZERS, build_cnn
 from viz import snapshot
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--data", choices=list(SETS), default="digits")
     ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--optimizer", choices=list(OPTIMIZERS), default="adam")
@@ -20,16 +21,29 @@ def main():
     ap.add_argument("--lr-decay", type=float, default=0.75, help="multiply lr by this each epoch")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--limit", type=int, help="use only this many training images")
-    ap.add_argument("--out", default="models/mnist_cnn.npz")
-    ap.add_argument("--run-dir", default="runs/latest", help="saved snapshots and metrics")
+    ap.add_argument("--batchnorm", action="store_true", help="add batch normalization")
+    ap.add_argument("--dropout", type=float, default=0.0, help="dropout probability, e.g. 0.25")
+    ap.add_argument("--out", help="default: models/mnist_cnn.npz")
+    ap.add_argument("--run-dir", help="saved snapshots and metrics, default runs/latest")
     ap.add_argument("--snapshot-every", type=int, default=50)
     args = ap.parse_args()
+    # A changed network gets its own files: the app expects the plain one.
+    tag = ("_bn" if args.batchnorm else "") + ("_dropout" if args.dropout else "")
+    stem = "mnist_cnn" if args.data == "digits" else "devanagari_cnn"
+    folder = "runs" if args.data == "digits" else f"runs/{args.data}"
+    args.out = args.out or f"models/{stem}{tag}.npz"
+    args.run_dir = args.run_dir or f"{folder}/{tag[1:] or 'latest'}"
 
-    (x, y), (x_val, y_val), (x_test, y_test) = mnist.load()
+    (x, y), (x_val, y_val), (x_test, y_test) = SETS[args.data]["load"]()
     if args.limit:
         x, y = x[:args.limit], y[:args.limit]
 
-    model = build_cnn(seed=args.seed)
+    network = dict(SETS[args.data]["network"])
+    if args.batchnorm:
+        network["batchnorm"] = True
+    if args.dropout:
+        network["dropout"] = args.dropout
+    model = build_cnn(seed=args.seed, **network)
     lr = args.lr or DEFAULT_LR[args.optimizer]
     opt = OPTIMIZERS[args.optimizer](model.layers, lr)
     rng = np.random.default_rng(args.seed)
