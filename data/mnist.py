@@ -55,6 +55,13 @@ def _read_idx(path):
     return np.frombuffer(buf, np.uint8, offset=4 + 4 * ndim).reshape(shape)
 
 
+def load_test():
+    """Only the test images and labels, prepared as load() prepares them."""
+    download()
+    x, y = [_read_idx(RAW / name) for name in list(FILES)[2:]]
+    return x.astype(np.float32)[:, None] / 255.0, y.astype(np.int64)
+
+
 def load(val_size=5000):
     """Returns ((x_train, y_train), (x_val, y_val), (x_test, y_test)).
 
