@@ -87,6 +87,11 @@ const TERMS = {
   maximize: ["Favourite pictures (activation maximization)", "Start with gray static and keep nudging pixels so that one detector responds more.", "The result shows what that detector is tuned to."],
 };
 
+config.then((c) => {
+  if (!c.public) return;
+  TERMS.replay = ["Replay", "A saved recording of a real training run. Nothing is trained while you watch.", "Press Play, or drag the slider to move through time."];
+});
+
 (() => {
   const pop = $("pop");
   let owner = null;
