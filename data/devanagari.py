@@ -41,6 +41,12 @@ def download():
     return path
 
 
+def _prepare(images, labels, order):
+    # The originals are 32x32 with an empty 2 pixel border.
+    x = images[order, 2:30, 2:30].astype(np.float32)[:, None] / 255.0
+    return x, labels[order].astype(np.int64) - 1
+
+
 def load(val_size=3000):
     """Returns ((x_train, y_train), (x_val, y_val), (x_test, y_test)).
 
@@ -50,15 +56,20 @@ def load(val_size=3000):
     with np.load(download(), allow_pickle=False) as data:
         arrays = [data[f"arr_{i}"] for i in range(4)]
     rng = np.random.default_rng(0)
-    splits = []
-    for images, labels in (arrays[:2], arrays[2:]):
-        order = rng.permutation(len(images))
-        # The originals are 32x32 with an empty 2 pixel border.
-        x = images[order, 2:30, 2:30].astype(np.float32)[:, None] / 255.0
-        splits.append((x, labels[order].astype(np.int64) - 1))
-    (x, y), test = splits
+    (x, y), test = [_prepare(images, labels, rng.permutation(len(images)))
+                    for images, labels in (arrays[:2], arrays[2:])]
     cut = len(x) - val_size
     return (x[:cut], y[:cut]), (x[cut:], y[cut:]), test
+
+
+def load_test():
+    """Only the test set, in the same order as load(), using far less memory."""
+    with np.load(download(), allow_pickle=False) as data:
+        train_size = len(data["arr_1"])
+        images, labels = data["arr_2"], data["arr_3"]
+    rng = np.random.default_rng(0)
+    rng.permutation(train_size)          # load() shuffles the training set first
+    return _prepare(images, labels, rng.permutation(len(images)))
 
 
 if __name__ == "__main__":
