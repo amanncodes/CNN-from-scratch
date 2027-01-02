@@ -64,42 +64,53 @@ Output size of a convolution or pooling layer: `floor((H + 2P - K) / S) + 1`.
 - The loop and vectorized convolutions give the same results. On a 2-core
   machine the vectorized one was about 500x faster forward and 200x backward.
 
-## Dashboard
+## The website
 
-Start, pause, single step, reset, learning rate slider and probe image picker.
-It shows loss, accuracy, first-layer filters, feature maps, predictions,
-gradient sizes and dead ReLUs. Runs are saved to `runs/` and can be replayed
-from the **Replay** menu. To watch training fail, drag the learning rate to 1
-and press Start.
+Four sections, written for people with no machine learning background. Each
+technical term has a **?** that says what it means and what changing it does,
+and **All terms explained** in the footer lists them together. On desktop
+windows from about 1280 x 600 everything fits without scrolling; phones and
+smaller windows scroll.
 
-## Learn tab
+| Section | What you can do |
+|---|---|
+| Watch it learn | Train live, see epochs and steps remaining, follow one image through the network, check charts and health, replay saved runs |
+| Draw a digit | Draw and get a guess, and see what the network receives |
+| How it works | Step a filter across an image, forward and backward, and see where pooling sends the correction |
+| Why that answer | See which pixels mattered, including on mistakes, and what each detector likes |
 
-- **Sliding kernel:** step a first-layer filter across a digit, forward or
-  backward, with every number shown. Stride and padding are adjustable.
-- **Pooling gradient:** edit a 4x4 grid and see max and average pooling send
-  the gradient back.
+To watch training fail, drag the learning rate to the far right and press
+**Start learning**. Runs are saved to `runs/`.
 
 The derivations are in [docs/maths.md](docs/maths.md).
-
-## Explain tab
-
-- **Saliency and occlusion:** which pixels drove a prediction, including for
-  the test images the model gets wrong.
-- **Activation maximization:** the input that excites each filter and digit.
-
-## Drawing canvas
 
 Drawings are prepared like MNIST: fitted into a 20x20 box, then centered by
 mass in 28x28. On 2,000 test digits placed at random spots on a large canvas,
 accuracy was 97.6% with this step and 19% with plain downscaling. These were
 enlarged MNIST digits, so expect your own handwriting to do somewhat worse.
 
-## Results
+The fonts, Sora and Inter, are included under the SIL Open Font License (see
+`web/fonts/`).
 
-![Filters over time](docs/images/filters_over_time.png)
-![Feature maps](docs/images/feature_maps.png)
-![Confusion matrix](docs/images/confusion_matrix.png)
-![Worst mistakes](docs/images/worst_mistakes.png)
+## Batch normalization and dropout
+
+Both are off by default. Turn them on with `python train.py --batchnorm` or
+`--dropout 0.25`, or compare all four with `python compare.py` (about 25 minutes
+on a 2-core machine). The dashboard and app keep using the plain network.
+
+Test accuracy after 5 epochs, 3 seeds each:
+
+| Variant | After 100 steps | Final mean | Final range |
+|---|---|---|---|
+| plain | 90.9% | 98.81% | 98.71 to 98.89% |
+| batch norm | 92.0% | 98.81% | 98.63 to 98.95% |
+| dropout 0.25 | 91.6% | 98.93% | 98.80 to 99.01% |
+| both | 91.3% | 98.91% | 98.83 to 98.98% |
+
+The differences are small and the ranges overlap, so three seeds do not show a
+clear winner. That is a fair result for a network this small.
+
+![Comparison](docs/images/bn_dropout.png)
 
 ## Layout
 
@@ -115,8 +126,8 @@ models/   trained weights
 
 ## Not built yet
 
-Embedding map, a second dataset, dropout, batch
-normalization, robustness and comparison experiments, Pyodide demo, GIFs.
+Embedding map, a second dataset, robustness experiments, pooling, filter size and
+optimizer comparisons, Pyodide demo, GIFs.
 
 ## Branches
 
