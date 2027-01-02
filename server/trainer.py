@@ -20,6 +20,7 @@ class Trainer:
         self.load_data, self.run_root = load_data, Path(run_root)
         self.batch_size, self.every = batch_size, every
         self.lr, self.probe = 0.002, 0
+        self.epochs, self.steps_per_epoch = 10, None    # known once data loads
         self.lock = threading.Lock()        # guards the model weights
         self.wake = threading.Event()
         self.running, self.pending_steps = False, 0
@@ -43,7 +44,7 @@ class Trainer:
     def command(self, msg):
         kind = msg.get("type")
         if kind == "start":
-            self.running, self.error = True, None
+            self.running, self.error = not self.finished(), None
         elif kind == "pause":
             self.running = False
         elif kind == "step":
@@ -53,6 +54,9 @@ class Trainer:
             self.running, self.want_reset = False, True
         elif kind == "lr":
             self.lr = float(np.clip(float(msg["value"]), 1e-6, 10.0))
+        elif kind == "epochs":
+            self.epochs = int(np.clip(int(msg["value"]), 1, 50))
+            self.want_frame = True
         elif kind == "probe":
             self.probe = int(msg["value"]) % 10000
             self.want_frame = True
@@ -61,9 +65,19 @@ class Trainer:
         self._ensure_thread()
         self.wake.set()
 
+    def total_steps(self):
+        return self.steps_per_epoch and self.steps_per_epoch * self.epochs
+
+    def finished(self):
+        total = self.total_steps()
+        return total is not None and not self.want_reset and self.step >= total
+
     def status(self):
         return {"running": self.running, "lr": self.lr, "probe": self.probe,
-                "error": self.error}
+                "error": self.error, "epochs": self.epochs,
+                # Only say so once the last step's picture is out.
+                "finished": self.finished() and (self.latest is None
+                                                 or self.latest["step"] >= self.step)}
 
     def model_copy(self):
         clone = build_cnn()
@@ -99,13 +113,19 @@ class Trainer:
             self.want_frame = True
         if self.data is None:
             self.data = self.load_data()
+            self.steps_per_epoch = -(-len(self.data[0][0]) // self.batch_size)
+        if self.finished() and (self.running or self.pending_steps):
+            self.running, self.pending_steps, self.want_frame = False, 0, True
         if self.running or self.pending_steps:
             single = not self.running
             if single:
                 self.pending_steps -= 1
             self._train_one()
-            if single or self.step == 1 or self.step % self.every == 0:
+            done = self.finished()
+            if single or done or self.step == 1 or self.step % self.every == 0:
                 self._publish()
+            if done:
+                self.running = False
         elif self.want_frame:
             self._publish()
         else:
@@ -131,11 +151,13 @@ class Trainer:
         self.want_frame = False
         _, (x_val, y_val), (x_test, y_test) = self.data
         # Validation is the slow part, so refresh it every fifth frame.
-        if self.val_acc is None or self.step % (5 * self.every) == 0 or not self.running:
+        if self.val_acc is None or self.step % (5 * self.every) == 0 or not self.running or self.finished():
             self.val_acc = self.model.accuracy(x_val[:500], y_val[:500])
         i = self.probe % len(x_test)
         snap = snapshot.take(self.model, self.step, self.epoch, self.last[0], self.last[1],
                              self.val_acc, x_test[i], y_test[i], with_health=self.step > 0)
+        snap.update(index=i, epochs=self.epochs, steps_per_epoch=self.steps_per_epoch,
+                    total_steps=self.total_steps())
         if self.step and (not self.history or self.history[-1][0] != self.step):
             self.history.append([self.step, snap["loss"], snap["val_acc"]])
             self._save(snap)
