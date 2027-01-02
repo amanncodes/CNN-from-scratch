@@ -1,5 +1,5 @@
 "use strict";
-// The Learn tab. Uses $ and the ramp/diverging helpers from app.js.
+// "How it works". Uses the helpers from ui.js.
 (() => {
   let data = null, pos = 0, timer = null, loading = 0;
 
@@ -33,10 +33,10 @@
     const ctx = canvas.getContext("2d"), n = grid.length, cell = canvas.width / n;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     grid.forEach((row, i) => row.forEach((v, j) => {
-      ctx.fillStyle = shown(i, j) ? colour(v, limit) : "#888";
+      ctx.fillStyle = shown(i, j) ? colour(v, limit) : "#4a4464";
       ctx.fillRect(j * cell, i * cell, cell - 0.5, cell - 0.5);
     }));
-    ctx.strokeStyle = "#e08a00";
+    ctx.strokeStyle = "#5fe3c0";
     ctx.lineWidth = 3;
     ctx.strokeRect(box[1] * cell, box[0] * cell, box[2] * cell, box[2] * cell);
     return cell;
@@ -57,28 +57,28 @@
     const patch = patchAt(x, top, left, k);
     const back = $("lMode").value === "backward";
     const done = (r, c) => r * out + c <= pos;
-    $("lPos").textContent = `position ${pos + 1} of ${out * out}: output row ${i}, column ${j}`;
-    $("lSize").textContent =
-      `Output size: floor((28 + 2x${p} - ${k}) / ${s}) + 1 = ${out}, so the output is ${out} x ${out}.`;
+    $("lPos").textContent = `Position ${pos + 1} of ${out * out} (row ${i + 1}, column ${j + 1})`;
+    $("lSize").textContent = `Result size: (28 + 2x${p} - ${k}) / ${s}, rounded down, + 1 = ${out}`;
     $("lDwBox").hidden = !back;
 
     if (!back) {
       const products = patch.map((row, r) => row.map((v, c) => v * w[r][c]));
       const total = products.flat().reduce((a, v) => a + v, 0);
-      $("lLeftTitle").textContent = "Input X (the box is the patch being read)";
-      $("lRightTitle").textContent = "Output Y = X correlated with W, plus b (grey: not computed yet)";
+      $("lLeftTitle").textContent = "The image: the box is what the filter reads";
+      $("lRightTitle").textContent = "The result so far (gray: not yet)";
       picture($("lLeft"), x, 1, [top, left, k]);
       picture($("lRight"), y, limitOf(y), [i, j, 1], done);
       table($("lA"), patch, { limit: 1 });
       $("lOp1").textContent = "x";
       table($("lB"), w);
       table($("lC"), products);
+      $("lCapA").textContent = "pixels in the box";
+      $("lCapC").textContent = "multiplied pairs";
       $("lText").textContent =
-        `Sum of the ${k * k} products ${fmt(total)} + bias ${fmt(b)} = ${fmt(total + b)}, ` +
-        `which is output pixel (${i}, ${j}).`;
+        `Add the 25 answers (${fmt(total)}), then add a constant called the bias (${fmt(b)}). ` +
+        `The result, ${fmt(total + b)}, becomes one square on the right.`;
       $("lExplain").textContent =
-        "Left to right: the input patch, the filter, and their element-by-element products. " +
-        "The same 25 weights are used at every position.";
+        "A big result means the pixels match the filter's pattern. The same filter is reused at every position.";
       return;
     }
 
@@ -92,10 +92,9 @@
       }
     }
     const g = dy[i][j], sent = w.map((row) => row.map((v) => v * g));
-    const fullLimit = limitOf(data.dx);
-    $("lLeftTitle").textContent = "dL/dX so far (gradient flowing back to the input)";
-    $("lRightTitle").textContent = "Upstream gradient dL/dY (the box is the pixel sending)";
-    picture($("lLeft"), dx, fullLimit, [top, left, k]);
+    $("lLeftTitle").textContent = "Correction reaching each pixel, so far";
+    $("lRightTitle").textContent = "Correction asked of each result square";
+    picture($("lLeft"), dx, limitOf(data.dx), [top, left, k]);
     picture($("lRight"), dy, limitOf(dy), [i, j, 1]);
     const one = document.createElement("div");
     one.textContent = fmt(g);
@@ -104,14 +103,14 @@
     table($("lB"), w);
     table($("lC"), sent);
     table($("lDw"), dw, { limit: limitOf(data.dw) });
+    $("lCapA").textContent = "this square";
+    $("lCapC").textContent = "sent back";
     $("lText").textContent =
-      `Output pixel (${i}, ${j}) has gradient ${fmt(g)}. It multiplies the filter, and the result ` +
-      "is added onto the 5x5 input patch that produced this pixel.";
-    $("lExplain").textContent =
-      `Here L is the ${data.loss}. Where patches overlap, their contributions add. ` +
-      (data.stride === 1 && data.padding === 0 ? "Much of dL/dY is zero because the ReLU and max pooling after this layer block it. " : "") +
-      "Padding cells collect gradient too, and it is thrown away at the end." +
-      (pos === out * out - 1 ? ` Finished: dL/db = sum of dL/dY = ${fmt(dy.flat().reduce((a, v) => a + v, 0))}.` : "");
+      "The square on the right passes its correction back to the 25 pixels it came from, in proportion to the filter.";
+    const goal = data.stride === 1 && data.padding === 0
+      ? `Goal here: raise the score of the digit ${data.label}.` : "Goal here: a simple practice score.";
+    $("lExplain").textContent = `${goal} Where boxes overlap, corrections add up.` +
+      (pos === out * out - 1 ? ` Done. The bias correction is ${fmt(dy.flat().reduce((a, v) => a + v, 0))}.` : "");
   }
 
   const count = () => data.y.length ** 2;
@@ -121,7 +120,7 @@
     if (pos >= count() - 1) pos = 0;
     $("lPlay").textContent = "Pause";
     timer = setInterval(() => {
-      if ($("learn").hidden || pos >= count() - 1) { stop(); return; }
+      if ($("learn").hidden || $("lPlay").offsetParent === null || pos >= count() - 1) { stop(); return; }
       go(pos + 1);
     }, 1000 / Number($("lSpeed").value));
   }
@@ -130,7 +129,7 @@
     const id = ++loading;
     stop();
     const query = new URLSearchParams({
-      image: Math.max(0, Math.trunc(Number($("lImage").value)) || 0), filter: $("lFilter").value,
+      image: images.current, filter: $("lFilter").value,
       stride: $("lStride").value, padding: $("lPadding").value,
     });
     $("lText").textContent = "Loading (the first time reads MNIST)...";
@@ -143,8 +142,9 @@
     draw();
   }
 
-  for (let f = 0; f < 8; f++) $("lFilter").add(new Option(String(f), String(f)));
-  ["lImage", "lFilter", "lStride", "lPadding"].forEach((id) => { $(id).onchange = load; });
+  for (let f = 0; f < 8; f++) $("lFilter").add(new Option(String(f + 1), String(f)));
+  ["lFilter", "lStride", "lPadding"].forEach((id) => { $(id).onchange = load; });
+  images.onChange(() => { data = null; if (!$("learn").hidden) load(); });
   $("lMode").onchange = () => { stop(); pos = 0; draw(); };
   $("lPlay").onclick = () => { if (!data) return; if (timer) stop(); else play(); };
   $("lNext").onclick = () => { if (data) { stop(); go(pos + 1); } };
@@ -189,7 +189,6 @@
         input.value = v;
         input.oninput = () => { grid[i][j] = Number(input.value) || 0; compute(); };
         const td = tr.insertCell();
-        td.style.background = "#fff";
         td.appendChild(input);
       });
     });
@@ -233,7 +232,9 @@
   };
 
   // Load only when the tab is first opened.
-  document.querySelector('nav button[data-tab="learn"]').addEventListener("click", () => {
+  addEventListener("viewchange", () => {
+    if ($("learn").hidden) return;
+    images.load();
     if (!data) load();
     if (!pool) resetGrids();
   });
