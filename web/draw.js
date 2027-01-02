@@ -48,7 +48,7 @@
       });
       out = await res.json();
     } catch {
-      return say("?", "Could not reach the program. Is it still running?", "bad");
+      return say("?", "Could not reach the server. Try again in a moment.", "bad");
     }
     if (id !== request) return;            // a newer drawing is on its way
     if (!res.ok) return say("?", String(out.detail), "bad");
