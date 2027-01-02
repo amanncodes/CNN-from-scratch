@@ -45,3 +45,22 @@ def to_mnist(img, threshold=0.05):
     out = np.zeros((28, 28), dtype=np.float32)
     out[top:top + h, left:left + w] = small
     return out
+
+
+def to_devanagari(img, threshold=0.05):
+    """Prepare a drawing like DHCD: the ink fills the whole 28x28 square.
+
+    img: 2D array in [0, 1]. Returns None if nothing was drawn.
+    """
+    rows = np.flatnonzero((img > threshold).any(axis=1))
+    cols = np.flatnonzero((img > threshold).any(axis=0))
+    if rows.size == 0:
+        return None
+    crop = img[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    h, w = crop.shape
+    # A lone line or dot must not be stretched into a block.
+    side = max(h, w)
+    h2, w2 = max(h, side // 3), max(w, side // 3)
+    canvas = np.zeros((h2, w2))
+    canvas[(h2 - h) // 2:(h2 - h) // 2 + h, (w2 - w) // 2:(w2 - w) // 2 + w] = crop
+    return resize(canvas, 28, 28).astype(np.float32)
