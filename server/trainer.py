@@ -16,8 +16,8 @@ from viz import snapshot
 
 
 class Trainer:
-    def __init__(self, load_data, run_root="runs", batch_size=64, every=10):
-        self.load_data, self.run_root = load_data, Path(run_root)
+    def __init__(self, load_data, run_root="runs", batch_size=64, every=10, build=build_cnn):
+        self.load_data, self.run_root, self.build = load_data, Path(run_root), build
         self.batch_size, self.every = batch_size, every
         self.lr, self.probe = 0.002, 0
         self.epochs, self.steps_per_epoch = 10, None    # known once data loads
@@ -31,7 +31,7 @@ class Trainer:
 
     def _new_model(self, seed):
         with self.lock:
-            self.model = build_cnn(seed=seed)
+            self.model = self.build(seed=seed)
             self.opt = Adam(self.model.layers, self.lr)
         self.rng = np.random.default_rng(seed)
         self.seed, self.step, self.epoch = seed, 0, 1
@@ -58,7 +58,7 @@ class Trainer:
             self.epochs = int(np.clip(int(msg["value"]), 1, 50))
             self.want_frame = True
         elif kind == "probe":
-            self.probe = int(msg["value"]) % 10000
+            self.probe = max(0, int(msg["value"]))
             self.want_frame = True
         else:
             return
@@ -80,7 +80,7 @@ class Trainer:
                                                  or self.latest["step"] >= self.step)}
 
     def model_copy(self):
-        clone = build_cnn()
+        clone = self.build(seed=0)
         with self.lock:
             clone.load_state(self.model.state())
         return clone

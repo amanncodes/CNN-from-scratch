@@ -3,20 +3,19 @@ import argparse
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlparse
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from data import mnist
-from data.preprocess import to_mnist
-from nn import build_cnn
+from data.sets import SETS, build
 from server.learn import conv_view, pool_view
 from server.trainer import Trainer
 from viz.explain import maximize, occlusion, saliency
@@ -37,17 +36,64 @@ class Grids(BaseModel):
     dy: list[float] = Field(min_length=4, max_length=4)
 
 
+class Once:
+    """Call a loader on first use only, even if several requests ask at once."""
 
-def create_app(load_data=mnist.load, run_root=ROOT / "runs",
-               model_path=ROOT / "models" / "mnist_cnn.npz"):
-    trainer = Trainer(load_data, run_root)
-    test_set = lru_cache(maxsize=1)(lambda: load_data()[2])
-    saved = build_cnn().load(model_path) if Path(model_path).exists() else None
+    def __init__(self, load):
+        self.load, self.value, self.lock = load, None, Lock()
+
+    def __call__(self):
+        with self.lock:
+            if self.value is None:
+                self.value = self.load()
+        return self.value
+
+
+class Script:
+    """Everything belonging to one script: data, trained model, live trainer."""
+
+    def __init__(self, name, load_data, run_root, model_path):
+        self.name, self.data = name, Once(load_data)
+        self.runs = Path(run_root)
+        self.trainer = Trainer(self.data, self.runs,
+                               build=lambda seed=0: build(name, seed))
+        self.saved = (build(name).load(model_path)
+                      if Path(model_path).exists() else None)
+
+    def test_set(self):
+        return self.data()[2]
+
+    def saved_copy(self):
+        if self.saved is None:
+            raise HTTPException(404, "No saved model. Run: python train.py --data " + self.name)
+        # A fresh copy: layers cache state, and requests can run side by side.
+        model = build(self.name)
+        model.load_state(self.saved.state())
+        return model
+
+    def run_names(self):
+        return sorted((p.parent.name for p in self.runs.glob("*/snapshots.jsonl")),
+                      reverse=True)
+
+
+def create_app(load_data=mnist.load, run_root=ROOT / "runs", model_path=None,
+               load_devanagari=None):
+    run_root = Path(run_root)
+    scripts = {
+        "digits": Script("digits", load_data, run_root,
+                         model_path or SETS["digits"]["model"]),
+        "devanagari": Script("devanagari", load_devanagari or SETS["devanagari"]["load"],
+                             run_root / "devanagari", SETS["devanagari"]["model"]),
+    }
+
+    def chosen(script: str = Query("digits", pattern="^(digits|devanagari)$")):
+        return scripts[script]
 
     @asynccontextmanager
     async def lifespan(app):
         yield
-        trainer.stop()
+        for s in scripts.values():
+            s.trainer.stop()
 
     app = FastAPI(lifespan=lifespan)
     # Only answer to local names, so that other websites cannot reach the app.
@@ -60,15 +106,16 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
         response.headers["Cache-Control"] = "no-cache"
         return response
 
-    app.state.trainer = trainer
+    app.state.trainers = {name: s.trainer for name, s in scripts.items()}
 
     @app.websocket("/ws")
-    async def ws(socket: WebSocket):
+    async def ws(socket: WebSocket, s: Script = Depends(chosen)):
         origin = socket.headers.get("origin")
         if origin and urlparse(origin).hostname not in LOCAL:
             await socket.close(code=1008)
             return
         await socket.accept()
+        trainer = s.trainer
         await socket.send_json({"type": "hello", "history": trainer.history,
                                 "snapshot": trainer.latest, "status": trainer.status()})
 
@@ -99,49 +146,41 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
             sender.cancel()
 
     @app.post("/api/predict")
-    def predict(d: Drawing):
+    def predict(d: Drawing, s: Script = Depends(chosen)):
         if not 28 <= d.size <= 600 or len(d.pixels) != d.size ** 2:
             raise HTTPException(422, "pixels must be a size x size image")
-        model = trainer.model_copy() if d.source == "live" else saved
-        if model is None:
-            raise HTTPException(404, "No saved model. Run: python train.py")
+        model = s.trainer.model_copy() if d.source == "live" else s.saved_copy()
         img = np.clip(np.array(d.pixels, dtype=np.float64), 0, 1).reshape(d.size, d.size)
-        digit = to_mnist(img)
-        if digit is None:
+        shape = SETS[s.name]["prepare"](img)
+        if shape is None:
             return {"empty": True}
-        maps, probs = probe(model, digit[None])
-        return clean({"empty": False, "image": digit, "probs": probs, "maps": maps[:1]})
+        maps, probs = probe(model, shape[None])
+        return clean({"empty": False, "image": shape, "probs": probs, "maps": maps[:1]})
 
     @app.get("/api/learn/conv")
-    def learn_conv(image: int = Query(0, ge=0), filter: int = Query(0, ge=0, le=7),
-                   stride: int = Query(1, ge=1, le=3), padding: int = Query(0, ge=0, le=2)):
-        if saved is None:
-            raise HTTPException(404, "No saved model. Run: python train.py")
-        x, y = test_set()
+    def learn_conv(image: int = Query(0, ge=0), filter: int = Query(0, ge=0, le=31),
+                   stride: int = Query(1, ge=1, le=3), padding: int = Query(0, ge=0, le=2),
+                   s: Script = Depends(chosen)):
+        model = s.saved_copy()
+        if filter >= len(model.layers[0].params["W"]):
+            raise HTTPException(422, "no such filter")
+        x, y = s.test_set()
         i = image % len(x)
-        # A fresh copy: layers cache state, and requests can run side by side.
-        model = build_cnn()
-        model.load_state(saved.state())
         return conv_view(model, x[i], y[i], filter, stride, padding)
 
     @app.post("/api/learn/pool")
     def learn_pool(grids: Grids):
         return pool_view(grids.x, grids.dy)
 
-    def saved_copy():
-        if saved is None:
-            raise HTTPException(404, "No saved model. Run: python train.py")
-        model = build_cnn()
-        model.load_state(saved.state())
-        return model
-
     @app.get("/api/explain")
-    def explain(image: int = Query(0, ge=0), target: int = Query(-1, ge=-1, le=9),
-                patch: int = Query(6, ge=2, le=14)):
-        model = saved_copy()
-        x, y = test_set()
+    def explain(image: int = Query(0, ge=0), target: int = Query(-1, ge=-1, le=45),
+                patch: int = Query(6, ge=2, le=14), s: Script = Depends(chosen)):
+        model = s.saved_copy()
+        x, y = s.test_set()
         i = image % len(x)
         probs = probe(model, x[i])[1]
+        if target >= len(probs):
+            raise HTTPException(422, "no such class")
         t = int(probs.argmax()) if target < 0 else target
         base, drops = occlusion(model, x[i], t, patch)
         return clean({"image": x[i][0], "label": int(y[i]), "probs": probs, "target": t,
@@ -149,32 +188,33 @@ def create_app(load_data=mnist.load, run_root=ROOT / "runs",
                       "base": base, "index": i}, digits=6)
 
     @app.get("/api/labels")
-    def labels():
-        """The true digit of every test image, for the image pickers."""
-        return test_set()[1].tolist()
+    def labels(s: Script = Depends(chosen)):
+        """The true class of every test image, for the image pickers."""
+        return s.test_set()[1].tolist()
 
     @app.get("/api/mistakes")
-    def mistakes():
-        x, y = test_set()
-        return np.flatnonzero(saved_copy().predict_proba(x).argmax(1) != y).tolist()
+    def mistakes(s: Script = Depends(chosen)):
+        x, y = s.test_set()
+        return np.flatnonzero(s.saved_copy().predict_proba(x).argmax(1) != y).tolist()
 
     @app.get("/api/maximize")
-    def activation_maximization():
-        model = saved_copy()
-        counts = {"conv1": 8, "conv2": 16, "class": 10}
+    def activation_maximization(s: Script = Depends(chosen)):
+        model = s.saved_copy()
+        counts = {"conv1": len(model.layers[0].params["W"]),
+                  "conv2": len(model.layers[3].params["W"]),
+                  "class": len(model.layers[-1].params["b"])}
         return clean({name: [maximize(model, name, i) for i in range(n)]
                       for name, n in counts.items()}, digits=3)
 
     @app.get("/api/runs")
-    def runs():
-        return sorted((p.parent.name for p in Path(run_root).glob("*/snapshots.jsonl")),
-                      reverse=True)
+    def runs(s: Script = Depends(chosen)):
+        return s.run_names()
 
     @app.get("/api/runs/{name}")
-    def run(name: str):
-        if name not in runs():            # also blocks paths such as ../..
+    def run(name: str, s: Script = Depends(chosen)):
+        if name not in s.run_names():      # also blocks paths such as ../..
             raise HTTPException(404, "unknown run")
-        text = (Path(run_root) / name / "snapshots.jsonl").read_text()
+        text = (s.runs / name / "snapshots.jsonl").read_text()
         frames = []
         for line in text.splitlines():
             try:
