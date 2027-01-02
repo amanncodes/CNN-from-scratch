@@ -6,6 +6,10 @@ backward pass done by hand, a live training dashboard and a draw-a-digit demo.
 **98.78% test accuracy on MNIST** with 5,994 parameters (10 epochs, seed 0,
 about 3 minutes on a 2-core machine).
 
+It also reads **handwritten Devanagari**: 46 classes (36 consonants and 10
+numerals) with **97.91% test accuracy** and 36,846 parameters (16 epochs, about
+13 minutes on a 2-core machine). Switch scripts in the header of the website.
+
 ## Quick start
 
 Needs Python 3.10 or newer.
@@ -29,6 +33,23 @@ the drawing canvas works straight away.
 | `python -m viz.plots` | Static plots into `outputs/` (run `train.py` first for the time plots) |
 | `python benchmark.py` | Loop convolution against vectorized |
 | `pip install -r requirements-dev.txt` then `pytest` | All tests |
+
+## Devanagari
+
+The [Devanagari Handwritten Character Dataset](https://doi.org/10.24432/C5XS53)
+by S. Acharya and P. Gyawali (2015), licensed CC BY 4.0, has 92,000 images. It
+downloads (about 94 MB) the first time you open Devanagari, from
+[one of the authors' repositories](https://github.com/Prasanna1991/DHCD_Dataset).
+Here the 32x32 images are cropped to 28x28, and 3,000 training images are set
+aside for validation.
+
+The network has the same layout as the digit one, with 16 and 32 filters, 46
+outputs and dropout 0.25. Train it with
+`python train.py --data devanagari --epochs 16 --lr-decay 0.85`.
+
+Drawings are cropped and stretched to fill 28x28, like the training images. On
+2,000 enlarged test images placed on a large canvas, accuracy was 97.5% with
+this step and 29% with plain downscaling.
 
 ## Network
 
@@ -126,8 +147,8 @@ models/   trained weights
 
 ## Not built yet
 
-Embedding map, a second dataset, robustness experiments, pooling, filter size and
-optimizer comparisons, Pyodide demo, GIFs.
+Embedding map, robustness experiments, pooling, filter size and
+optimizer comparisons, Devanagari vowels (the dataset has none), Pyodide demo, GIFs.
 
 ## Branches
 
